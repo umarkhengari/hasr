@@ -52,7 +52,9 @@ input[type=text],input[type=url]{width:100%;padding:12px;border:2px solid #d6dbe
 .tbox .n{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
 .tbox .l{font-size:12px;opacity:.85}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-@media (min-width:700px){.grid{grid-template-columns:1fr 1fr 1fr}}
+@media (min-width:700px){.grid.g2{grid-template-columns:1fr 1fr 1fr 1fr}}
+.grid.g3{grid-template-columns:1fr 1fr 1fr}.grid.g1{grid-template-columns:1fr}
+.sec{font-size:13px;font-weight:700;color:var(--mut);margin:14px 2px 6px}
 .cat{background:var(--card);border-radius:14px;padding:10px;box-shadow:0 1px 3px rgba(0,0,0,.08);display:flex;flex-direction:column}
 .cat .ct{display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin-bottom:8px}
 .cat .cn{font-weight:700;font-size:14px;line-height:1.35}
@@ -65,6 +67,10 @@ input[type=text],input[type=url]{width:100%;padding:12px;border:2px solid #d6dbe
 .cbtn.single{background:var(--cyan)}
 .cbtn.loaded{background:var(--navy)}
 .cbtn.empty{background:#fff;color:var(--navy);border:2px solid var(--navy)}
+.cbtn.pfull{background:var(--cyan)}
+.cbtn.pempty{background:#fff;color:var(--cyan);border:2px solid var(--cyan)}
+.btns.b4 .cbtn{font-size:13px;min-height:74px}
+.cat .tar{font-size:11px;color:var(--gold);font-weight:700}
 .cbtn.flash{outline:4px solid var(--gold)}
 footer{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #dde2ec;padding:8px 10px calc(8px + env(safe-area-inset-bottom));z-index:6;box-shadow:0 -2px 8px rgba(0,0,0,.06)}
 footer .wrap{display:flex;gap:8px}
@@ -137,7 +143,7 @@ footer .end{border-color:var(--red);color:var(--red)}
       <div class="tbox"><div class="n" id="tDur">00:00</div><div class="l">مدة الوردية</div></div>
     </div>
     <div class="lastbar"><span>آخر تسجيل: <b id="lastTxt">—</b></span><span id="lastTime" style="direction:ltr"></span></div>
-    <div class="grid" id="grid"></div>
+    <div id="grid"></div>
   </section>
 
 </div>
@@ -183,34 +189,8 @@ footer .end{border-color:var(--red);color:var(--red)}
 
 <div id="toast"></div>
 
+<script src="config.js"></script>
 <script>
-/* =====================================================================
-   الإعدادات العامة — تُعدَّل هنا فقط
-   ===================================================================== */
-const CONFIG = {
-  // رابط Apps Script بعد النشر (يمكن أيضاً إدخاله من شاشة الإعدادات في الهاتف)
-  SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbzpnpp_ZOaSo0YeBIErlyAi2tXIZKZgLaHGcB0IZKk7dep_bLZwZxp8prcMnSWZBR51/exec',
-  // مفتاح بسيط يجب أن يطابق API_KEY في كود Google Apps Script
-  API_KEY: 'IRSM-HASR-2026',
-  GATES:  ['البوابة الشرقية', 'البوابة الغربية', 'البوابة الجنوبية'],
-  DIRECTIONS: ['داخل إلى سرت', 'خارج من سرت'],
-  SHIFTS: ['الأولى', 'الثانية', 'الثالثة'],
-  GROUPS: ['المجموعة 1', 'المجموعة 2', 'المجموعة 3'],
-  AUTO_SYNC_SECONDS: 90,
-  // ⚠ فئات مؤقتة — تُستبدل بفئات القرار الوزاري
-  // load: null = بدون تحديد حمولة، أو [تسمية الحالة الأولى، تسمية الحالة الثانية]
-  CATEGORIES: [
-    { code: '1', name: 'سيارة صغيرة (خاصة / أجرة)',        load: null },
-    { code: '2', name: 'ميكروباص / حافلة صغيرة',            load: ['ممتلئة', 'فارغة'] },
-    { code: '3', name: 'حافلة كبيرة',                       load: ['ممتلئة', 'فارغة'] },
-    { code: '4', name: 'نقل خفيف ومتوسط (بورتر / كانتر)',   load: ['محمّلة', 'فارغة'] },
-    { code: '5', name: 'شاحنة صلبة',                        load: ['محمّلة', 'فارغة'] },
-    { code: '6', name: 'شاحنة بمقطورة / قاطرة ومقطورة',     load: ['محمّلة', 'فارغة'] },
-    { code: '7', name: 'صهريج',                             load: ['محمّل', 'فارغ'] },
-    { code: '8', name: 'مركبة حكومية / إسعاف / إطفاء',      load: null },
-  ],
-};
-
 /* ===================== أدوات عامة ===================== */
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
@@ -292,22 +272,35 @@ $('btnStart').onclick = async () => {
 /* ===================== شاشة العد ===================== */
 function catKey(code, load){ return code + '|' + (load || ''); }
 function buildGrid(){
-  const g = $('grid'); g.innerHTML = '';
-  CONFIG.CATEGORIES.forEach(c => {
-    const card = document.createElement('div'); card.className = 'cat';
-    card.innerHTML = `<div class="ct"><div><div class="cn"></div><div class="cc">فئة ${c.code}</div></div><div class="tot" id="tot_${c.code}">0</div></div><div class="btns"></div>`;
-    card.querySelector('.cn').textContent = c.name;
-    const btns = card.querySelector('.btns');
-    const states = c.load ? c.load : [null];
-    states.forEach((l, i) => {
-      const b = document.createElement('button');
-      b.className = 'cbtn ' + (c.load ? (i===0 ? 'loaded' : 'empty') : 'single');
-      b.dataset.key = catKey(c.code, l);
-      b.innerHTML = `<span class="num">0</span><span class="lb">${l ? l : '+ تسجيل'}</span>`;
-      b.addEventListener('click', () => addRecord(c, l, b));
-      btns.appendChild(b);
+  const root = $('grid'); root.innerHTML = '';
+  const sections = [
+    { title: 'مركبات الركوب الصغيرة', cls: 'g3', test: c => !c.load },
+    { title: 'المركبات بمحورين و3 محاور (شحن / ركاب)', cls: 'g1', test: c => c.load && c.load.length === 4 },
+    { title: 'المركبات المجمّعة متعددة المحاور', cls: 'g2', test: c => c.load && c.load.length === 2 },
+  ];
+  sections.forEach(sec => {
+    const cats = CONFIG.CATEGORIES.filter(sec.test); if (!cats.length) return;
+    const h = document.createElement('div'); h.className = 'sec'; h.textContent = sec.title; root.appendChild(h);
+    const g = document.createElement('div'); g.className = 'grid ' + sec.cls; root.appendChild(g);
+    cats.forEach(c => {
+      const card = document.createElement('div'); card.className = 'cat';
+      card.innerHTML = `<div class="ct"><div><div class="cn"></div><div class="cc">فئة ${c.code} · <span class="tar">${c.tariff} د.ل</span></div></div><div class="tot" id="tot_${c.code}">0</div></div><div class="btns"></div>`;
+      card.querySelector('.cn').textContent = c.load ? c.name : c.short;
+      card.title = c.name;
+      const btns = card.querySelector('.btns');
+      if (c.load && c.load.length === 4) btns.classList.add('b4');
+      const states = c.load ? c.load : [null];
+      const styles = c.load && c.load.length === 4 ? ['loaded','empty','pfull','pempty'] : ['loaded','empty'];
+      states.forEach((l, i) => {
+        const b = document.createElement('button');
+        b.className = 'cbtn ' + (c.load ? styles[i] : 'single');
+        b.dataset.key = catKey(c.code, l);
+        b.innerHTML = `<span class="num">0</span><span class="lb">${l ? l : '+ تسجيل'}</span>`;
+        b.addEventListener('click', () => addRecord(c, l, b));
+        btns.appendChild(b);
+      });
+      g.appendChild(card);
     });
-    g.appendChild(card);
   });
 }
 async function addRecord(cat, load, btn){
@@ -316,7 +309,7 @@ async function addRecord(cat, load, btn){
   const rec = {
     id: uuid(), sid: session.sid, ts: now.toISOString(),
     gate: session.gate, dir: session.dir, shift: session.shift, group: session.group, counter: session.counter,
-    cat: cat.code, catName: cat.name, load: load || '', device: DEVICE, status: 'سليم', synced: 0
+    cat: cat.code, catName: cat.name, tariff: cat.tariff, load: load || '', device: DEVICE, status: 'سليم', synced: 0
   };
   sessRecs.push(rec);
   updateCounts(rec);
@@ -324,6 +317,7 @@ async function addRecord(cat, load, btn){
   btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 180);
   try { await DB.put(rec); } catch(e){ toast('خطأ في الحفظ على الهاتف! استخدم الاستمارة الورقية', 'err'); }
   refreshPending();
+  bgSync();
 }
 function updateCounts(last){
   const valid = sessRecs.filter(r => r.status === 'سليم');
@@ -344,7 +338,7 @@ $('btnUndo').onclick = async () => {
   if (!confirm(`إلغاء آخر تسجيل؟\n${lr.catName}${lr.load ? ' – ' + lr.load : ''}  (${fmtTime(new Date(lr.ts))})`)) return;
   lr.status = 'ملغى'; lr.synced = 0;          // يُعاد إرساله ليُعلَّم "ملغى" في الملف
   await DB.put(lr);
-  updateCounts(); refreshPending();
+  updateCounts(); refreshPending(); bgSync();
   toast('تم إلغاء آخر تسجيل');
 };
 $('btnUpload').onclick = () => syncNow(true);
@@ -353,6 +347,7 @@ $('btnEnd').onclick = async () => {
   await syncNow(false);
   const pend = (await DB.byIndex('synced', 0)).length;
   if (pend > 0){
+    bgSync();
     if (confirm(`تعذر رفع ${pend} سجل (لا يوجد اتصال).\nالبيانات محفوظة على الهاتف وسترفع لاحقاً.\n\nهل تريد تصدير ملف احتياطي الآن لإرساله للمنسق؟`)) await exportCsv(true);
   } else toast('تم رفع جميع البيانات ✔', 'ok');
   session = null; LS.del('hasr_session'); sessRecs = [];
@@ -361,6 +356,10 @@ $('btnEnd').onclick = async () => {
 };
 
 /* ===================== الرفع والمزامنة ===================== */
+// رفع في الخلفية حتى لو أُغلق التطبيق (Chrome على أندرويد): يُنفَّذ تلقائياً عند عودة الإنترنت
+async function bgSync(){
+  try { if ('serviceWorker' in navigator && 'SyncManager' in window){ const reg = await navigator.serviceWorker.ready; await reg.sync.register('hasr-sync'); } } catch(e){}
+}
 let syncing = false;
 async function refreshPending(){
   const n = (await DB.byIndex('synced', 0)).length;
@@ -409,7 +408,7 @@ window.addEventListener('offline', netStatus);
 function netStatus(){ const on = navigator.onLine; $('netDot').className = 'dot ' + (on ? 'on' : 'off'); $('netTxt').textContent = on ? 'متصل' : 'غير متصل'; }
 
 /* ===================== التصدير والاستيراد ===================== */
-const CSV_COLS = ['id','ts','gate','dir','shift','group','counter','cat','catName','load','device','status','sid'];
+const CSV_COLS = ['id','ts','gate','dir','shift','group','counter','cat','catName','tariff','load','device','status','sid'];
 const csvEsc = v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
 async function exportCsv(pendingOnly){
   const recs = pendingOnly ? await DB.byIndex('synced', 0) : await DB.all();
@@ -444,7 +443,7 @@ $('fImport').onchange = async (e) => {
   const file = e.target.files[0]; if (!file) return;
   const rows = parseCsv(await file.text());
   const head = rows.shift() || [];
-  if (CSV_COLS.some(c => !head.includes(c))) return toast('الملف ليس بصيغة تطبيق الحصر', 'err');
+  if (['id','ts','gate','cat','status'].some(c => !head.includes(c))) return toast('الملف ليس بصيغة تطبيق الحصر', 'err');
   let added = 0; const toPut = [];
   for (const r of rows){
     const o = {}; head.forEach((h, i) => o[h] = r[i]);
