@@ -51,6 +51,11 @@ td.num,th.num{text-align:left}
 #login button{width:100%;padding:13px;border:0;border-radius:10px;background:var(--navy);color:#fff;font-size:16px;font-weight:700;font-family:inherit}
 .err{color:var(--red);font-size:14px;min-height:20px}
 .hidden{display:none!important}
+.admgrid{display:grid;grid-template-columns:1fr;gap:8px}@media(min-width:720px){.admgrid{grid-template-columns:1fr 1fr 1fr}}
+.admgrid label{font-size:13px;font-weight:600;color:var(--navy);display:flex;flex-direction:column;gap:4px}
+.admgrid input{padding:9px;border:2px solid #d6dbe6;border-radius:10px;font-size:15px;direction:ltr}
+.admbtns{display:flex;gap:8px;margin-top:10px}
+.chip.danger{background:var(--red);border-color:var(--red);color:#fff}.chip:disabled{opacity:.4}
 </style>
 </head>
 <body>
@@ -85,6 +90,19 @@ td.num,th.num{text-align:left}
   <div class="card"><h3>حسب نوع المركبة والاتجاه</h3><div id="tCls"></div></div>
   <div class="card"><h3>التوزيع الساعي <span class="sub">(الذهبي = ساعة الذروة)</span></h3><div class="hours" id="hours"></div></div>
   <div class="card"><h3>إجمالي الحصر منذ البداية</h3><div id="tAll"></div></div>
+  <div class="card" id="admin">
+    <h3 style="cursor:pointer" id="admToggle">⚙ إدارة البيانات (حذف التجارب) <span class="sub">— للمسؤول فقط، اضغط للفتح</span></h3>
+    <div id="admBody" class="hidden">
+      <div class="sub" style="margin-bottom:8px">الحذف نهائي من ملف Google ولا يمكن التراجع عنه. اعرض العدد أولاً، ثم احذف.</div>
+      <div class="admgrid">
+        <label>رمز المسؤول<input id="aKey" type="password" autocomplete="off" placeholder="رمز المسؤول"></label>
+        <label>التاريخ<select id="aDate"></select></label>
+        <label>العدّاد<select id="aCounter"></select></label>
+      </div>
+      <div class="admbtns"><button class="chip" id="aPreview">عرض عدد السجلات</button><button class="chip danger" id="aDelete" disabled>حذف نهائي</button></div>
+      <div id="aMsg" class="sub" style="margin-top:8px"></div>
+    </div>
+  </div>
   <div class="sub" style="text-align:center">تتحدّث اللوحة تلقائياً كل دقيقة · البيانات تظهر بعد رفعها من هواتف الفرق</div>
 </div></main>
 
@@ -108,7 +126,7 @@ async function load(){
     if (!d.ok){ if (/رمز/.test(d.error || '')){ LS.del('hasr_view_key'); KEY = null; showLogin('رمز المتابعة غير صحيح'); } else $('upd').textContent = 'خطأ: ' + d.error; return false; }
     DATA = d; selDate = d.date;
     $('login').classList.add('hidden'); $('app').classList.remove('hidden');
-    render();
+    render(); renderAdmin();
     $('upd').textContent = 'آخر تحديث: ' + new Date().toLocaleTimeString('en-GB');
     return true;
   } catch(e){
@@ -175,6 +193,51 @@ function render(){
     CONFIG.GATES.map(g => { const x = og[g]; return x ? `<tr><td>${esc(g)}</td><td class="num">${x.days}</td><td class="num"><b>${fmt(x.total)}</b></td><td class="num">${fmt(x.total / x.days)}</td></tr>` : `<tr><td>${esc(g)}</td><td class="num">0</td><td class="num">—</td><td class="num">—</td></tr>`; }).join('') +
     `<tr><th>الإجمالي</th><th></th><th class="num">${fmt(d.overall.total)}</th><th></th></tr></table>`;
 }
+
+/* ---------- إدارة البيانات ---------- */
+let admPreviewed = null;
+function renderAdmin(){
+  const d = DATA;
+  const keepD = $('aDate').value, keepC = $('aCounter').value;
+  $('aDate').innerHTML = `<option value="${d.date}">${d.date} (اليوم المعروض)</option><option value="">كل التواريخ</option>`;
+  if (keepD !== undefined && [...$('aDate').options].some(o => o.value === keepD)) $('aDate').value = keepD;
+  const names = Object.entries(d.counters || {});
+  $('aCounter').innerHTML = '<option value="">كل العدّادين</option>' + names.map(([n, c]) => `<option value="${esc(n)}">${esc(n)} (${c})</option>`).join('');
+  if ([...$('aCounter').options].some(o => o.value === keepC)) $('aCounter').value = keepC;
+}
+function admFilter(){ return { date: $('aDate').value, counter: $('aCounter').value }; }
+async function admCall(preview){
+  const f = admFilter();
+  const r = await fetch(CONFIG.SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: 'delete', adminKey: $('aKey').value.trim(), date: f.date, counter: f.counter, preview }) });
+  return r.json();
+}
+$('admToggle').onclick = () => $('admBody').classList.toggle('hidden');
+['aDate', 'aCounter', 'aKey'].forEach(id => $(id).addEventListener('change', () => { admPreviewed = null; $('aDelete').disabled = true; $('aMsg').textContent = ''; }));
+$('aPreview').onclick = async () => {
+  $('aMsg').textContent = 'جارٍ العدّ...';
+  try {
+    const d = await admCall(true);
+    if (!d.ok) { $('aMsg').textContent = d.error; return; }
+    const f = admFilter();
+    admPreviewed = JSON.stringify(f);
+    $('aMsg').innerHTML = `سيتم حذف <b>${fmt(d.matched)}</b> سجل — ${f.date ? 'تاريخ ' + esc(f.date) : 'كل التواريخ'} · ${f.counter ? 'العدّاد: ' + esc(f.counter) : 'كل العدّادين'}`;
+    $('aDelete').disabled = !d.matched;
+  } catch(e){ $('aMsg').textContent = 'تعذر الاتصال'; }
+};
+$('aDelete').onclick = async () => {
+  const f = admFilter();
+  if (admPreviewed !== JSON.stringify(f)) { $('aMsg').textContent = 'اعرض العدد أولاً'; return; }
+  const all = !f.date && !f.counter;
+  const word = prompt(all ? 'تحذير: سيُحذف كل ما في الملف!\nاكتب كلمة: حذف للتأكيد' : 'اكتب كلمة: حذف للتأكيد');
+  if ((word || '').trim() !== 'حذف') { $('aMsg').textContent = 'أُلغي الحذف'; return; }
+  $('aMsg').textContent = 'جارٍ الحذف...'; $('aDelete').disabled = true;
+  try {
+    const d = await admCall(false);
+    $('aMsg').textContent = d.ok ? `تم حذف ${fmt(d.deleted)} سجل ✔` : d.error;
+    admPreviewed = null; load();
+  } catch(e){ $('aMsg').textContent = 'تعذر الاتصال'; }
+};
 
 function showLogin(msg){ $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('lErr').textContent = msg || ''; }
 $('btnLogin').onclick = async () => { KEY = $('iKey').value.trim(); if (!KEY) return; $('lErr').textContent = 'جارٍ التحقق...'; if (await load()) LS.set('hasr_view_key', KEY); };
