@@ -1,6 +1,6 @@
 // Service Worker — يتيح عمل التطبيق دون إنترنت + الرفع في الخلفية
 // عند أي تعديل على ملفات التطبيق: غيّر رقم الإصدار ليصل التحديث لكل الهواتف
-const CACHE = 'hasr-v4';
+const CACHE = 'hasr-v5';
 const ASSETS = ['./', './index.html', './config.js', './manifest.json', './icon-192.png', './icon-512.png', './dashboard.html'];
 importScripts('config.js');
 

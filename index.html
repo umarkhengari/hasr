@@ -68,6 +68,11 @@ textarea{width:100%;padding:12px;border:2px solid #d6dbe6;border-radius:10px;fon
 .notesbar{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-radius:10px;padding:10px 12px;margin-top:12px;font-size:14px}
 .notesbar .nl{flex:1;line-height:1.6}
 .row2{display:flex;gap:8px;margin-top:8px}.row2 button{flex:1}
+.req{color:var(--red);font-size:12px;font-weight:700}
+.fieldmsg{color:var(--red);font-size:13px;min-height:18px;margin-top:4px}
+.legend{background:#fff8e8;border:1px solid var(--gold);border-radius:12px;padding:10px 12px;margin-top:12px;font-size:13px;line-height:1.8}
+.legend b{color:var(--navy)}
+.legend .lt{font-weight:800;color:var(--navy);margin-bottom:2px}
 .grid.g3{grid-template-columns:1fr 1fr 1fr}.grid.g1{grid-template-columns:1fr}
 .sec{font-size:13px;font-weight:700;color:var(--mut);margin:14px 2px 6px}
 .cat{background:var(--card);border-radius:14px;padding:10px;box-shadow:0 1px 3px rgba(0,0,0,.08);display:flex;flex-direction:column}
@@ -134,10 +139,13 @@ footer .end{border-color:var(--red);color:var(--red)}
     <div class="panel">
       <h2>بدء الحصر</h2>
       <label class="f">البوابة</label><div class="opts" id="oGate"></div>
-      <label class="f" for="iCounter">اسم العدّاد</label>
-      <input type="text" id="iCounter" placeholder="الاسم الثلاثي" autocomplete="name">
-      <label class="f" for="iNotes">ملاحظات <span class="note">(مثال: الحصر من الساعة 06:00 إلى 14:00)</span></label>
-      <textarea id="iNotes" rows="2" placeholder="من متى إلى متى بدأ الحصر، وأي ملاحظة أخرى"></textarea>
+      <label class="f" for="iCounter">اسم العدّاد <span class="req">* يجب كتابة الاسم الثلاثي</span></label>
+      <input type="text" id="iCounter" placeholder="مثال: محمد علي أحمد" autocomplete="name">
+      <div class="fieldmsg" id="mName"></div>
+      <label class="f" for="iNotes">ملاحظات <span class="req">* إلزامية</span></label>
+      <textarea id="iNotes" rows="2" placeholder="من متى إلى متى الحصر، مثال: الحصر من الساعة 06:00 إلى 14:00"></textarea>
+      <div class="fieldmsg" id="mNotes"></div>
+      <div class="legend" id="legendSetup"></div>
       <div class="timebox">
         <div class="note">وقت وتاريخ الهاتف الحالي</div>
         <div class="big" id="sClock">--:--:--</div>
@@ -158,6 +166,7 @@ footer .end{border-color:var(--red);color:var(--red)}
     </div>
     <div class="lastbar"><span>آخر تسجيل: <b id="lastTxt">—</b></span><span id="lastTime" style="direction:ltr"></span></div>
     <div id="grid"></div>
+    <div class="legend" id="legendCount"></div>
     <div class="notesbar">
       <div class="nl"><b>ملاحظات:</b> <span id="notesTxt">—</span> <span class="note" id="durTxt"></span></div>
       <button class="secondary" id="btnNotes">تعديل</button>
@@ -269,18 +278,36 @@ function renderOpts(el, key, list){
 }
 function renderSetup(){
   renderOpts($('oGate'), 'gate', CONFIG.GATES);
+  renderLegends();
   if (!$('iCounter').value) $('iCounter').value = pick.counter || '';
   validateSetup();
 }
+function nameParts(v){ return v.trim().split(/\s+/).filter(w => w.length >= 2); }
+function renderLegends(){
+  const html = '<div class="lt">دليل أنواع المركبات</div>' + CONFIG.CATEGORIES.map(c => `<div><b>${c.name}:</b> ${c.desc}</div>`).join('');
+  ['legendSetup', 'legendCount'].forEach(id => { const e = $(id); if (e) e.innerHTML = html; });
+}
 function validateSetup(){
-  const ok = pick.gate && $('iCounter').value.trim().length >= 3 && $('cTime').checked;
+  const nameOk = nameParts($('iCounter').value).length >= 3;
+  const notesOk = $('iNotes').value.trim().length >= 5;
+  $('mName').textContent = $('iCounter').value.trim() && !nameOk ? 'اكتب الاسم الثلاثي كاملاً (ثلاثة أسماء على الأقل)' : '';
+  $('mNotes').textContent = '';
+  const ok = pick.gate && nameOk && notesOk && $('cTime').checked;
+  const missing = [];
+  if (!pick.gate) missing.push('اختيار البوابة');
+  if (!nameOk) missing.push('الاسم الثلاثي');
+  if (!notesOk) missing.push('الملاحظات');
+  if (!$('cTime').checked) missing.push('تأكيد الوقت');
+  $('btnStart').textContent = ok ? 'بدء الحصر' : 'أكمل: ' + missing.join('، ');
   $('btnStart').disabled = !ok;
   $('setupWarn').textContent = scriptUrl() ? '' : 'تنبيه: لم يُضبط رابط الربط بعد (من ⚙). يمكن العدّ والحفظ على الهاتف، والرفع لاحقاً.';
 }
 $('iCounter').addEventListener('input', () => { pick.counter = $('iCounter').value.trim(); LS.set('hasr_pick', pick); validateSetup(); });
 $('cTime').addEventListener('change', validateSetup);
+$('iNotes').addEventListener('input', validateSetup);
 $('btnStart').onclick = async () => {
-  session = { sid: uuid(), gate: pick.gate, counter: $('iCounter').value.trim(), notes: $('iNotes').value.trim(), start: new Date().toISOString() };
+  if ($('btnStart').disabled) return;
+  session = { sid: uuid(), gate: pick.gate, counter: nameParts($('iCounter').value).join(' '), notes: $('iNotes').value.trim(), start: new Date().toISOString() };
   $('iNotes').value = '';
   LS.set('hasr_session', session);
   sessRecs = [];
@@ -345,7 +372,9 @@ function updateCounts(last){
 $('btnNotes').onclick = () => { $('iNotes2').value = session.notes || ''; $('notesEdit').classList.remove('hidden'); $('iNotes2').focus(); };
 $('btnNotesCancel').onclick = () => $('notesEdit').classList.add('hidden');
 $('btnNotesSave').onclick = async () => {
-  session.notes = $('iNotes2').value.trim(); LS.set('hasr_session', session);
+  const nv = $('iNotes2').value.trim();
+  if (nv.length < 5) return toast('الملاحظات لا يمكن أن تكون فارغة', 'err');
+  session.notes = nv; LS.set('hasr_session', session);
   const upd = sessRecs.map(r => { r.notes = session.notes; r.synced = 0; return r; });
   if (upd.length) await DB.putMany(upd);
   $('notesEdit').classList.add('hidden'); updateCounts(); refreshPending(); bgSync();
@@ -528,7 +557,7 @@ function showSetup(){
 async function showCount(){
   $('vSetup').classList.add('hidden'); $('vCount').classList.remove('hidden'); $('footer').classList.remove('hidden');
   $('hSub').textContent = `${session.gate} • ${session.counter}`;
-  buildGrid();
+  buildGrid(); renderLegends();
   sessRecs = (await DB.byIndex('sid', session.sid)).sort((a, b) => a.ts.localeCompare(b.ts));
   updateCounts(); refreshPending(); requestWake();
 }
