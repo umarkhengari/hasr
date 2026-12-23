@@ -53,6 +53,21 @@ input[type=text],input[type=url]{width:100%;padding:12px;border:2px solid #d6dbe
 .tbox .l{font-size:12px;opacity:.85}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media (min-width:700px){.grid.g2{grid-template-columns:1fr 1fr 1fr 1fr}}
+textarea{width:100%;padding:12px;border:2px solid #d6dbe6;border-radius:10px;font-size:16px;font-family:inherit;resize:vertical}
+.dirgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dircol{display:flex;flex-direction:column;gap:10px}
+.dirhead{text-align:center;font-weight:800;font-size:16px;color:#fff;border-radius:12px;padding:10px 6px}
+.dirhead.in{background:var(--navy)}.dirhead.out{background:var(--cyan)}
+.dirhead small{display:block;font-weight:600;font-size:12px;opacity:.85}
+.vbtn{min-height:118px;border:0;border-radius:16px;color:#fff;font-weight:800;font-size:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;transition:transform .06s}
+.vbtn:active{transform:scale(.95)}
+.vbtn .num{font-size:34px;font-variant-numeric:tabular-nums}
+.vbtn .hint{font-size:12px;font-weight:600;opacity:.85}
+.vbtn.in{background:var(--navy)}.vbtn.out{background:var(--cyan)}
+.vbtn.flash{outline:4px solid var(--gold)}
+.notesbar{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-radius:10px;padding:10px 12px;margin-top:12px;font-size:14px}
+.notesbar .nl{flex:1;line-height:1.6}
+.row2{display:flex;gap:8px;margin-top:8px}.row2 button{flex:1}
 .grid.g3{grid-template-columns:1fr 1fr 1fr}.grid.g1{grid-template-columns:1fr}
 .sec{font-size:13px;font-weight:700;color:var(--mut);margin:14px 2px 6px}
 .cat{background:var(--card);border-radius:14px;padding:10px;box-shadow:0 1px 3px rgba(0,0,0,.08);display:flex;flex-direction:column}
@@ -117,13 +132,12 @@ footer .end{border-color:var(--red);color:var(--red)}
   <!-- شاشة بدء الوردية -->
   <section id="vSetup" class="hidden">
     <div class="panel">
-      <h2>بدء وردية جديدة</h2>
+      <h2>بدء الحصر</h2>
       <label class="f">البوابة</label><div class="opts" id="oGate"></div>
-      <label class="f">اتجاه الحركة</label><div class="opts" id="oDir"></div>
-      <label class="f">الوردية</label><div class="opts" id="oShift"></div>
-      <label class="f">المجموعة</label><div class="opts" id="oGroup"></div>
       <label class="f" for="iCounter">اسم العدّاد</label>
       <input type="text" id="iCounter" placeholder="الاسم الثلاثي" autocomplete="name">
+      <label class="f" for="iNotes">ملاحظات <span class="note">(مثال: الحصر من الساعة 06:00 إلى 14:00)</span></label>
+      <textarea id="iNotes" rows="2" placeholder="من متى إلى متى بدأ الحصر، وأي ملاحظة أخرى"></textarea>
       <div class="timebox">
         <div class="note">وقت وتاريخ الهاتف الحالي</div>
         <div class="big" id="sClock">--:--:--</div>
@@ -138,12 +152,20 @@ footer .end{border-color:var(--red);color:var(--red)}
   <!-- شاشة العدّ -->
   <section id="vCount" class="hidden">
     <div class="totalbar">
-      <div class="tbox"><div class="n" id="tTotal">0</div><div class="l">إجمالي الوردية</div></div>
-      <div class="tbox"><div class="n" id="tHour">0</div><div class="l">آخر 60 دقيقة</div></div>
-      <div class="tbox"><div class="n" id="tDur">00:00</div><div class="l">مدة الوردية</div></div>
+      <div class="tbox"><div class="n" id="tIn">0</div><div class="l">الداخل</div></div>
+      <div class="tbox"><div class="n" id="tTotal">0</div><div class="l">الإجمالي</div></div>
+      <div class="tbox"><div class="n" id="tOut">0</div><div class="l">الخارج</div></div>
     </div>
     <div class="lastbar"><span>آخر تسجيل: <b id="lastTxt">—</b></span><span id="lastTime" style="direction:ltr"></span></div>
     <div id="grid"></div>
+    <div class="notesbar">
+      <div class="nl"><b>ملاحظات:</b> <span id="notesTxt">—</span> <span class="note" id="durTxt"></span></div>
+      <button class="secondary" id="btnNotes">تعديل</button>
+    </div>
+    <div class="panel hidden" id="notesEdit">
+      <textarea id="iNotes2" rows="2"></textarea>
+      <div class="row2"><button class="secondary" id="btnNotesSave">حفظ الملاحظات</button><button class="secondary" id="btnNotesCancel">إلغاء</button></div>
+    </div>
   </section>
 
 </div>
@@ -153,7 +175,7 @@ footer .end{border-color:var(--red);color:var(--red)}
   <div class="wrap">
     <button id="btnUndo">↶ تراجع</button>
     <button class="up" id="btnUpload">⇪ رفع <span class="badge" id="pendBadge">0</span></button>
-    <button class="end" id="btnEnd">إنهاء الوردية</button>
+    <button class="end" id="btnEnd">إنهاء الحصر</button>
   </div>
 </footer>
 
@@ -247,69 +269,56 @@ function renderOpts(el, key, list){
 }
 function renderSetup(){
   renderOpts($('oGate'), 'gate', CONFIG.GATES);
-  renderOpts($('oDir'), 'dir', CONFIG.DIRECTIONS);
-  renderOpts($('oShift'), 'shift', CONFIG.SHIFTS);
-  renderOpts($('oGroup'), 'group', CONFIG.GROUPS);
   if (!$('iCounter').value) $('iCounter').value = pick.counter || '';
   validateSetup();
 }
 function validateSetup(){
-  const ok = pick.gate && pick.dir && pick.shift && pick.group && $('iCounter').value.trim().length >= 3 && $('cTime').checked;
+  const ok = pick.gate && $('iCounter').value.trim().length >= 3 && $('cTime').checked;
   $('btnStart').disabled = !ok;
   $('setupWarn').textContent = scriptUrl() ? '' : 'تنبيه: لم يُضبط رابط الربط بعد (من ⚙). يمكن العدّ والحفظ على الهاتف، والرفع لاحقاً.';
 }
 $('iCounter').addEventListener('input', () => { pick.counter = $('iCounter').value.trim(); LS.set('hasr_pick', pick); validateSetup(); });
 $('cTime').addEventListener('change', validateSetup);
 $('btnStart').onclick = async () => {
-  session = { sid: uuid(), gate: pick.gate, dir: pick.dir, shift: pick.shift, group: pick.group, counter: $('iCounter').value.trim(), start: new Date().toISOString() };
+  session = { sid: uuid(), gate: pick.gate, counter: $('iCounter').value.trim(), notes: $('iNotes').value.trim(), start: new Date().toISOString() };
+  $('iNotes').value = '';
   LS.set('hasr_session', session);
   sessRecs = [];
   $('cTime').checked = false;
   await showCount();
-  toast('بدأت الوردية — بالتوفيق', 'ok');
+  toast('بدأ الحصر — بالتوفيق', 'ok');
 };
 
 /* ===================== شاشة العد ===================== */
-function catKey(code, load){ return code + '|' + (load || ''); }
+function catKey(code, dir){ return code + '|' + dir; }
 function buildGrid(){
   const root = $('grid'); root.innerHTML = '';
-  const sections = [
-    { title: 'مركبات الركوب الصغيرة', cls: 'g3', test: c => !c.load },
-    { title: 'المركبات بمحورين و3 محاور (شحن / ركاب)', cls: 'g1', test: c => c.load && c.load.length === 4 },
-    { title: 'المركبات المجمّعة متعددة المحاور', cls: 'g2', test: c => c.load && c.load.length === 2 },
-  ];
-  sections.forEach(sec => {
-    const cats = CONFIG.CATEGORIES.filter(sec.test); if (!cats.length) return;
-    const h = document.createElement('div'); h.className = 'sec'; h.textContent = sec.title; root.appendChild(h);
-    const g = document.createElement('div'); g.className = 'grid ' + sec.cls; root.appendChild(g);
-    cats.forEach(c => {
-      const card = document.createElement('div'); card.className = 'cat';
-      card.innerHTML = `<div class="ct"><div><div class="cn"></div><div class="cc">فئة ${c.code} · <span class="tar">${c.tariff} د.ل</span></div></div><div class="tot" id="tot_${c.code}">0</div></div><div class="btns"></div>`;
-      card.querySelector('.cn').textContent = c.load ? c.name : c.short;
-      card.title = c.name;
-      const btns = card.querySelector('.btns');
-      if (c.load && c.load.length === 4) btns.classList.add('b4');
-      const states = c.load ? c.load : [null];
-      const styles = c.load && c.load.length === 4 ? ['loaded','empty','pfull','pempty'] : ['loaded','empty'];
-      states.forEach((l, i) => {
-        const b = document.createElement('button');
-        b.className = 'cbtn ' + (c.load ? styles[i] : 'single');
-        b.dataset.key = catKey(c.code, l);
-        b.innerHTML = `<span class="num">0</span><span class="lb">${l ? l : '+ تسجيل'}</span>`;
-        b.addEventListener('click', () => addRecord(c, l, b));
-        btns.appendChild(b);
-      });
-      g.appendChild(card);
+  const g = document.createElement('div'); g.className = 'dirgrid'; root.appendChild(g);
+  // في الواجهة العربية: العمود الأول يظهر يميناً = الداخل، والثاني يساراً = الخارج
+  [['in', CONFIG.DIRECTIONS[0], '⬅ يمين الشاشة'], ['out', CONFIG.DIRECTIONS[1], 'يسار الشاشة ➡']].forEach(([cls, dir]) => {
+    const col = document.createElement('div'); col.className = 'dircol';
+    const h = document.createElement('div'); h.className = 'dirhead ' + cls;
+    h.innerHTML = `${cls === 'in' ? '⬇ الداخل' : '⬆ الخارج'}<small></small>`; h.querySelector('small').textContent = dir;
+    col.appendChild(h);
+    CONFIG.CATEGORIES.forEach(c => {
+      const b = document.createElement('button');
+      b.className = 'vbtn ' + cls; b.dataset.key = catKey(c.code, dir);
+      b.innerHTML = `<span class="num">0</span><span class="lb"></span>${c.hint ? '<span class="hint"></span>' : ''}`;
+      b.querySelector('.lb').textContent = c.name;
+      if (c.hint) b.querySelector('.hint').textContent = c.hint;
+      b.addEventListener('click', () => addRecord(c, dir, b));
+      col.appendChild(b);
     });
+    g.appendChild(col);
   });
 }
-async function addRecord(cat, load, btn){
+async function addRecord(cat, dir, btn){
   if (!session) return;
   const now = new Date();
   const rec = {
     id: uuid(), sid: session.sid, ts: now.toISOString(),
-    gate: session.gate, dir: session.dir, shift: session.shift, group: session.group, counter: session.counter,
-    cat: cat.code, catName: cat.name, tariff: cat.tariff, load: load || '', device: DEVICE, status: 'سليم', synced: 0
+    gate: session.gate, dir: dir, shift: '', group: '', counter: session.counter, notes: session.notes || '',
+    cat: cat.code, catName: cat.name, tariff: 0, load: '', device: DEVICE, status: 'سليم', synced: 0
   };
   sessRecs.push(rec);
   updateCounts(rec);
@@ -321,21 +330,31 @@ async function addRecord(cat, load, btn){
 }
 function updateCounts(last){
   const valid = sessRecs.filter(r => r.status === 'سليم');
-  const by = {}, byCat = {};
-  valid.forEach(r => { const k = catKey(r.cat, r.load); by[k] = (by[k]||0)+1; byCat[r.cat] = (byCat[r.cat]||0)+1; });
-  document.querySelectorAll('.cbtn').forEach(b => b.querySelector('.num').textContent = by[b.dataset.key] || 0);
-  CONFIG.CATEGORIES.forEach(c => { const e = $('tot_'+c.code); if (e) e.textContent = byCat[c.code] || 0; });
+  const by = {};
+  valid.forEach(r => { const k = catKey(r.cat, r.dir); by[k] = (by[k]||0)+1; });
+  document.querySelectorAll('.vbtn').forEach(b => b.querySelector('.num').textContent = by[b.dataset.key] || 0);
   $('tTotal').textContent = valid.length;
-  const hourAgo = Date.now() - 3600e3;
-  $('tHour').textContent = valid.filter(r => Date.parse(r.ts) >= hourAgo).length;
+  $('tIn').textContent = valid.filter(r => r.dir === CONFIG.DIRECTIONS[0]).length;
+  $('tOut').textContent = valid.filter(r => r.dir === CONFIG.DIRECTIONS[1]).length;
   const lr = last || [...valid].pop();
-  if (lr){ $('lastTxt').textContent = lr.catName + (lr.load ? ' – ' + lr.load : ''); $('lastTime').textContent = fmtTime(new Date(lr.ts)); }
+  if (lr){ $('lastTxt').textContent = lr.catName + ' – ' + (lr.dir === CONFIG.DIRECTIONS[0] ? 'داخل' : 'خارج'); $('lastTime').textContent = fmtTime(new Date(lr.ts)); }
   else { $('lastTxt').textContent = '—'; $('lastTime').textContent = ''; }
+  if (session){ $('notesTxt').textContent = session.notes || '—'; }
 }
+// تعديل الملاحظات أثناء الحصر: تُحدَّث على كل سجلات الجلسة وتُعاد مزامنتها
+$('btnNotes').onclick = () => { $('iNotes2').value = session.notes || ''; $('notesEdit').classList.remove('hidden'); $('iNotes2').focus(); };
+$('btnNotesCancel').onclick = () => $('notesEdit').classList.add('hidden');
+$('btnNotesSave').onclick = async () => {
+  session.notes = $('iNotes2').value.trim(); LS.set('hasr_session', session);
+  const upd = sessRecs.map(r => { r.notes = session.notes; r.synced = 0; return r; });
+  if (upd.length) await DB.putMany(upd);
+  $('notesEdit').classList.add('hidden'); updateCounts(); refreshPending(); bgSync();
+  toast('تم حفظ الملاحظات', 'ok');
+};
 $('btnUndo').onclick = async () => {
   const lr = [...sessRecs].reverse().find(r => r.status === 'سليم');
   if (!lr) return toast('لا يوجد ما يمكن التراجع عنه');
-  if (!confirm(`إلغاء آخر تسجيل؟\n${lr.catName}${lr.load ? ' – ' + lr.load : ''}  (${fmtTime(new Date(lr.ts))})`)) return;
+  if (!confirm(`إلغاء آخر تسجيل؟\n${lr.catName} – ${lr.dir}  (${fmtTime(new Date(lr.ts))})`)) return;
   lr.status = 'ملغى'; lr.synced = 0;          // يُعاد إرساله ليُعلَّم "ملغى" في الملف
   await DB.put(lr);
   updateCounts(); refreshPending(); bgSync();
@@ -343,7 +362,7 @@ $('btnUndo').onclick = async () => {
 };
 $('btnUpload').onclick = () => syncNow(true);
 $('btnEnd').onclick = async () => {
-  if (!confirm('إنهاء الوردية؟ سيتم محاولة رفع البيانات الآن.')) return;
+  if (!confirm('إنهاء الحصر؟ سيتم محاولة رفع البيانات الآن.')) return;
   await syncNow(false);
   const pend = (await DB.byIndex('synced', 0)).length;
   if (pend > 0){
@@ -408,7 +427,7 @@ window.addEventListener('offline', netStatus);
 function netStatus(){ const on = navigator.onLine; $('netDot').className = 'dot ' + (on ? 'on' : 'off'); $('netTxt').textContent = on ? 'متصل' : 'غير متصل'; }
 
 /* ===================== التصدير والاستيراد ===================== */
-const CSV_COLS = ['id','ts','gate','dir','shift','group','counter','cat','catName','tariff','load','device','status','sid'];
+const CSV_COLS = ['id','ts','gate','dir','shift','group','counter','cat','catName','tariff','load','device','status','sid','notes'];
 const csvEsc = v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
 async function exportCsv(pendingOnly){
   const recs = pendingOnly ? await DB.byIndex('synced', 0) : await DB.all();
@@ -508,7 +527,7 @@ function showSetup(){
 }
 async function showCount(){
   $('vSetup').classList.add('hidden'); $('vCount').classList.remove('hidden'); $('footer').classList.remove('hidden');
-  $('hSub').textContent = `${session.gate} • ${session.dir} • الوردية ${session.shift} • ${session.group}`;
+  $('hSub').textContent = `${session.gate} • ${session.counter}`;
   buildGrid();
   sessRecs = (await DB.byIndex('sid', session.sid)).sort((a, b) => a.ts.localeCompare(b.ts));
   updateCounts(); refreshPending(); requestWake();
@@ -520,7 +539,7 @@ function tick(){
   $('sDate').textContent = d.toLocaleDateString('ar-LY', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) + '  (' + fmtDate(d) + ')';
   if (session){
     const m = Math.floor((d - Date.parse(session.start)) / 60000);
-    $('tDur').textContent = pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+    $('durTxt').textContent = '· مدة الجلسة ' + pad(Math.floor(m / 60)) + ':' + pad(m % 60);
     if (d.getSeconds() === 0) updateCounts();
   }
 }

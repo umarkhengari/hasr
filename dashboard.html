@@ -76,13 +76,13 @@ td.num,th.num{text-align:left}
   <div class="kpis">
     <div class="kpi"><div class="n" id="kTotal">0</div><div class="l">إجمالي المركبات (اليوم المحدد)</div></div>
     <div class="kpi c"><div class="n" id="kHour">0</div><div class="l">آخر 60 دقيقة</div></div>
-    <div class="kpi g"><div class="n" id="kRev">0</div><div class="l">الإيراد التقديري (د.ل)</div></div>
-    <div class="kpi"><div class="n" id="kTeams">0</div><div class="l">فرق نشطة (آخر 30 دقيقة)</div></div>
+    <div class="kpi"><div class="n" id="kIn">0</div><div class="l">الداخل إلى سرت</div></div>
+    <div class="kpi g"><div class="n" id="kOut">0</div><div class="l">الخارج من سرت</div></div>
   </div>
 
-  <div class="card"><h3>الفرق الميدانية</h3><div id="tTeams"></div></div>
+  <div class="card"><h3>العدّادون <span class="sub" id="kTeams"></span></h3><div id="tTeams"></div></div>
   <div class="card"><h3>حسب البوابة والاتجاه</h3><div id="tGD"></div></div>
-  <div class="card"><h3>حسب فئة المركبة (القرار الوزاري)</h3><div id="tCls"></div></div>
+  <div class="card"><h3>حسب نوع المركبة والاتجاه</h3><div id="tCls"></div></div>
   <div class="card"><h3>التوزيع الساعي <span class="sub">(الذهبي = ساعة الذروة)</span></h3><div class="hours" id="hours"></div></div>
   <div class="card"><h3>إجمالي الحصر منذ البداية</h3><div id="tAll"></div></div>
   <div class="sub" style="text-align:center">تتحدّث اللوحة تلقائياً كل دقيقة · البيانات تظهر بعد رفعها من هواتف الفرق</div>
@@ -130,39 +130,39 @@ function render(){
   const groups = d.groups.filter(g => gateFilter === 'الكل' || g.gate === gateFilter);
   const teams = d.teams.filter(t => gateFilter === 'الكل' || t.gate === gateFilter);
   const total = groups.reduce((a, g) => a + g.total, 0);
-  const rev = groups.reduce((a, g) => a + g.revenue, 0);
   $('kTotal').textContent = fmt(total);
   $('kHour').textContent = d.date === d.today ? fmt(groups.reduce((a, g) => a + g.lastHour, 0)) : '—';
-  $('kRev').textContent = fmt(rev);
-  $('kTeams').textContent = teams.filter(t => Date.now() - t.lastUpload < 30 * 60000).length;
+  const IN = CONFIG.DIRECTIONS[0], OUT = CONFIG.DIRECTIONS[1];
+  $('kIn').textContent = fmt(groups.filter(g => g.dir === IN).reduce((a, g) => a + g.total, 0));
+  $('kOut').textContent = fmt(groups.filter(g => g.dir === OUT).reduce((a, g) => a + g.total, 0));
+  $('kTeams').textContent = '(نشط خلال 30 دقيقة: ' + teams.filter(t => Date.now() - t.lastUpload < 30 * 60000).length + ')';
 
   // الفرق
   if (!teams.length) $('tTeams').innerHTML = '<div class="empty">لا توجد بيانات مرفوعة لهذا اليوم بعد</div>';
-  else $('tTeams').innerHTML = '<table><tr><th>الحالة</th><th>العدّاد</th><th>البوابة / الاتجاه</th><th>الوردية</th><th class="num">العدد</th><th>آخر تسجيل</th><th>آخر رفع</th></tr>' +
+  else $('tTeams').innerHTML = '<table><tr><th>الحالة</th><th>العدّاد</th><th>البوابة</th><th>الملاحظات</th><th class="num">العدد</th><th>آخر تسجيل</th><th>آخر رفع</th></tr>' +
     teams.sort((a, b) => b.lastUpload - a.lastUpload).map(t => {
       const m = (Date.now() - t.lastUpload) / 60000;
       const st = m < 15 ? 'ok' : m < 60 ? 'warn' : 'bad';
-      return `<tr><td><span class="dot ${st}"></span></td><td>${esc(t.counter)}<div class="sub">${esc(t.group)} · ${esc(t.device)}</div></td><td>${esc(t.gate)}<div class="sub">${esc(t.dir)}</div></td><td>${esc(t.shift)}</td><td class="num"><b>${fmt(t.count)}</b></td><td>${tm(t.lastRecord)}</td><td>${ago(t.lastUpload)}</td></tr>`;
+      return `<tr><td><span class="dot ${st}"></span></td><td>${esc(t.counter)}<div class="sub">${esc(t.device)}</div></td><td>${esc(t.gate)}</td><td class="sub" style="max-width:220px">${esc(t.notes || '—')}</td><td class="num"><b>${fmt(t.count)}</b></td><td>${tm(t.lastRecord)}</td><td>${ago(t.lastUpload)}</td></tr>`;
     }).join('') + '</table><div class="sub" style="margin-top:6px"><span class="dot ok"></span>رفع خلال 15 د &nbsp; <span class="dot warn"></span>خلال ساعة &nbsp; <span class="dot bad"></span>أكثر من ساعة (تحقق من الفريق)</div>';
 
   // البوابة والاتجاه
   $('tGD').innerHTML = !groups.length ? '<div class="empty">—</div>' :
-    '<table><tr><th>البوابة</th><th>الاتجاه</th><th class="num">العدد</th><th class="num">آخر ساعة</th><th class="num">الإيراد (د.ل)</th></tr>' +
-    groups.sort((a, b) => (a.gate + a.dir).localeCompare(b.gate + b.dir)).map(g => `<tr><td>${esc(g.gate)}</td><td>${esc(g.dir)}</td><td class="num"><b>${fmt(g.total)}</b></td><td class="num">${d.date === d.today ? fmt(g.lastHour) : '—'}</td><td class="num">${fmt(g.revenue)}</td></tr>`).join('') + '</table>';
+    '<table><tr><th>البوابة</th><th>الاتجاه</th><th class="num">العدد</th><th class="num">آخر ساعة</th></tr>' +
+    groups.sort((a, b) => (a.gate + a.dir).localeCompare(b.gate + b.dir)).map(g => `<tr><td>${esc(g.gate)}</td><td>${esc(g.dir)}</td><td class="num"><b>${fmt(g.total)}</b></td><td class="num">${d.date === d.today ? fmt(g.lastHour) : '—'}</td></tr>`).join('') + '</table>';
 
-  // الفئات
-  const cls = {};
+  // الأنواع × الاتجاه
+  const cls = {}, known = new Set(CONFIG.CATEGORIES.map(c => c.code));
   groups.forEach(g => Object.entries(g.byClass).forEach(([k, c]) => {
-    const t = cls[k] || (cls[k] = { n: 0, rev: 0, loads: {} });
-    t.n += c.n; t.rev += c.rev; Object.entries(c.loads).forEach(([l, v]) => t.loads[l] = (t.loads[l] || 0) + v);
+    const key = known.has(k) ? k : 'OLD';
+    const t = cls[key] || (cls[key] = { in: 0, out: 0 });
+    if (g.dir === IN) t.in += c.n; else t.out += c.n;
   }));
-  $('tCls').innerHTML = '<table><tr><th>الفئة</th><th class="num">العدد</th><th class="num">النسبة</th><th class="num">الإيراد (د.ل)</th></tr>' +
-    CONFIG.CATEGORIES.map(c => {
-      const t = cls[c.code] || { n: 0, rev: 0, loads: {} };
-      const pct = total ? t.n / total * 100 : 0;
-      const loads = Object.entries(t.loads).filter(([l]) => l !== '—').map(([l, v]) => `${esc(l)}: ${fmt(v)}`).join(' · ');
-      return `<tr><td><b>${c.code}</b> – ${esc(c.short)} <span class="sub">(${c.tariff} د.ل)</span>${loads ? `<div class="sub">${loads}</div>` : ''}<div class="pbar"><i style="width:${pct.toFixed(1)}%"></i></div></td><td class="num"><b>${fmt(t.n)}</b></td><td class="num">${pct.toFixed(1)}%</td><td class="num">${fmt(t.rev)}</td></tr>`;
-    }).join('') + '</table>';
+  const rowsC = CONFIG.CATEGORIES.map(c => ({ name: c.name, ...(cls[c.code] || { in: 0, out: 0 }) }));
+  if (cls.OLD) rowsC.push({ name: 'تسجيلات بالتصنيف السابق', old: true, ...cls.OLD });
+  $('tCls').innerHTML = '<table><tr><th>النوع</th><th class="num">داخل</th><th class="num">خارج</th><th class="num">الإجمالي</th><th class="num">النسبة</th></tr>' +
+    rowsC.map(r => { const n = r.in + r.out, pct = total ? n / total * 100 : 0;
+      return `<tr><td>${r.old ? '<span class="sub">' + esc(r.name) + '</span>' : '<b>' + esc(r.name) + '</b>'}<div class="pbar"><i style="width:${pct.toFixed(1)}%"></i></div></td><td class="num">${fmt(r.in)}</td><td class="num">${fmt(r.out)}</td><td class="num"><b>${fmt(n)}</b></td><td class="num">${pct.toFixed(1)}%</td></tr>`; }).join('') + '</table>';
 
   // الساعي
   const hrs = new Array(24).fill(0); groups.forEach(g => g.hourly.forEach((v, i) => hrs[i] += v));
@@ -171,9 +171,9 @@ function render(){
 
   // الإجمالي العام
   const og = d.overall.byGate;
-  $('tAll').innerHTML = '<table><tr><th>البوابة</th><th class="num">أيام الحصر</th><th class="num">إجمالي المركبات</th><th class="num">متوسط يومي</th><th class="num">الإيراد (د.ل)</th></tr>' +
-    CONFIG.GATES.map(g => { const x = og[g]; return x ? `<tr><td>${esc(g)}</td><td class="num">${x.days}</td><td class="num"><b>${fmt(x.total)}</b></td><td class="num">${fmt(x.total / x.days)}</td><td class="num">${fmt(x.revenue)}</td></tr>` : `<tr><td>${esc(g)}</td><td class="num">0</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>`; }).join('') +
-    `<tr><th>الإجمالي</th><th></th><th class="num">${fmt(d.overall.total)}</th><th></th><th class="num">${fmt(d.overall.revenue)}</th></tr></table>`;
+  $('tAll').innerHTML = '<table><tr><th>البوابة</th><th class="num">أيام الحصر</th><th class="num">إجمالي المركبات</th><th class="num">متوسط يومي</th></tr>' +
+    CONFIG.GATES.map(g => { const x = og[g]; return x ? `<tr><td>${esc(g)}</td><td class="num">${x.days}</td><td class="num"><b>${fmt(x.total)}</b></td><td class="num">${fmt(x.total / x.days)}</td></tr>` : `<tr><td>${esc(g)}</td><td class="num">0</td><td class="num">—</td><td class="num">—</td></tr>`; }).join('') +
+    `<tr><th>الإجمالي</th><th></th><th class="num">${fmt(d.overall.total)}</th><th></th></tr></table>`;
 }
 
 function showLogin(msg){ $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('lErr').textContent = msg || ''; }
