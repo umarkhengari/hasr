@@ -1,11 +1,12 @@
 // Service Worker — يتيح عمل التطبيق دون إنترنت + الرفع في الخلفية
 // عند أي تعديل على ملفات التطبيق: غيّر رقم الإصدار ليصل التحديث لكل الهواتف
-const CACHE = 'hasr-v3';
+const CACHE = 'hasr-v4';
 const ASSETS = ['./', './index.html', './config.js', './manifest.json', './icon-192.png', './icon-512.png', './dashboard.html'];
 importScripts('config.js');
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache:'reload' يتجاوز ذاكرة المتصفح المؤقتة لضمان تخزين أحدث نسخة من الملفات
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
@@ -15,7 +16,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;   // طلبات الرفع والمتابعة تمر مباشرة
   e.respondWith(caches.open(CACHE).then(async c => {
     const cached = await c.match(e.request, { ignoreSearch: true });
-    const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => cached);
+    const net = fetch(e.request, { cache: 'no-cache' }).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => cached);
     return cached || net;
   }));
 });
