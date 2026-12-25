@@ -157,11 +157,11 @@ function render(){
 
   // الفرق
   if (!teams.length) $('tTeams').innerHTML = '<div class="empty">لا توجد بيانات مرفوعة لهذا اليوم بعد</div>';
-  else $('tTeams').innerHTML = '<table><tr><th>الحالة</th><th>العدّاد</th><th>البوابة</th><th>الملاحظات</th><th class="num">العدد</th><th>آخر تسجيل</th><th>آخر رفع</th></tr>' +
+  else $('tTeams').innerHTML = '<table><tr><th>الحالة</th><th>العدّاد</th><th>البوابة / الوردية</th><th>الملاحظات</th><th class="num">العدد</th><th>آخر تسجيل</th><th>آخر رفع</th></tr>' +
     teams.sort((a, b) => b.lastUpload - a.lastUpload).map(t => {
       const m = (Date.now() - t.lastUpload) / 60000;
       const st = m < 15 ? 'ok' : m < 60 ? 'warn' : 'bad';
-      return `<tr><td><span class="dot ${st}"></span></td><td>${esc(t.counter)}<div class="sub">${esc(t.device)}</div></td><td>${esc(t.gate)}</td><td class="sub" style="max-width:220px">${esc(t.notes || '—')}</td><td class="num"><b>${fmt(t.count)}</b></td><td>${tm(t.lastRecord)}</td><td>${ago(t.lastUpload)}</td></tr>`;
+      return `<tr><td><span class="dot ${st}"></span></td><td>${esc(t.counter)}<div class="sub">${esc(t.device)}</div></td><td>${esc(t.gate)}<div class="sub">${esc(t.group || '')}${t.shift ? ' · الوردية ' + esc(t.shift) : ''}</div></td><td class="sub" style="max-width:220px">${esc(t.notes || '—')}</td><td class="num"><b>${fmt(t.count)}</b></td><td>${tm(t.lastRecord)}</td><td>${ago(t.lastUpload)}</td></tr>`;
     }).join('') + '</table><div class="sub" style="margin-top:6px"><span class="dot ok"></span>رفع خلال 15 د &nbsp; <span class="dot warn"></span>خلال ساعة &nbsp; <span class="dot bad"></span>أكثر من ساعة (تحقق من الفريق)</div>';
 
   // البوابة والاتجاه

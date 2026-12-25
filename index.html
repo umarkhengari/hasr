@@ -68,6 +68,7 @@ textarea{width:100%;padding:12px;border:2px solid #d6dbe6;border-radius:10px;fon
 .notesbar{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-radius:10px;padding:10px 12px;margin-top:12px;font-size:14px}
 .notesbar .nl{flex:1;line-height:1.6}
 .row2{display:flex;gap:8px;margin-top:8px}.row2 button{flex:1}
+.opt small{display:block;font-size:12px;font-weight:600;opacity:.8;direction:ltr}
 .req{color:var(--red);font-size:12px;font-weight:700}
 .fieldmsg{color:var(--red);font-size:13px;min-height:18px;margin-top:4px}
 .legend{background:#fff8e8;border:1px solid var(--gold);border-radius:12px;padding:10px 12px;margin-top:12px;font-size:13px;line-height:1.8}
@@ -139,6 +140,8 @@ footer .end{border-color:var(--red);color:var(--red)}
     <div class="panel">
       <h2>بدء الحصر</h2>
       <label class="f">البوابة</label><div class="opts" id="oGate"></div>
+      <label class="f">المجموعة</label><div class="opts" id="oGroup"></div>
+      <label class="f">الوردية <span class="note">(تُحدَّد تلقائياً حسب الوقت، ويمكن تغييرها)</span></label><div class="opts" id="oShift"></div>
       <label class="f" for="iCounter">اسم العدّاد <span class="req">* يجب كتابة الاسم الثلاثي</span></label>
       <input type="text" id="iCounter" placeholder="مثال: محمد علي أحمد" autocomplete="name">
       <div class="fieldmsg" id="mName"></div>
@@ -211,12 +214,27 @@ footer .end{border-color:var(--red);color:var(--red)}
       <button class="secondary" id="btnImport">استيراد ملف</button>
       <input type="file" id="fImport" accept=".csv,text/csv" class="hidden">
     </div>
+    <h3 style="margin-top:18px">ملخصات الورديات السابقة</h3>
+    <div id="sumList" class="note">—</div>
     <h3 style="margin-top:18px">ذاكرة الهاتف</h3>
     <p class="note">يحذف من الهاتف فقط السجلات التي تأكد رفعها، لتوفير المساحة. <b>لا يحذف شيئاً من ملف Google</b>. حذف التجارب من الملف يتم من لوحة المتابعة برمز المسؤول.</p>
     <div class="row">
       <button class="secondary danger" id="btnClear">تفريغ ذاكرة الهاتف</button>
     </div>
     <div class="row"><button class="primary" id="btnClose" style="margin-top:6px">إغلاق</button></div>
+  </div>
+</div>
+
+<div class="modal hidden" id="mSummary">
+  <div class="sheet">
+    <h3>ملخص الوردية</h3>
+    <canvas id="sumCanvas" style="width:100%;border-radius:10px;border:1px solid #e2e6ee"></canvas>
+    <div class="row">
+      <button class="secondary" id="btnSumJpg">حفظ صورة JPG</button>
+      <button class="secondary" id="btnSumPdf">حفظ PDF</button>
+      <button class="secondary" id="btnSumShare">مشاركة (واتساب...)</button>
+    </div>
+    <div class="row"><button class="primary" id="btnSumClose" style="margin-top:6px">إغلاق</button></div>
   </div>
 </div>
 
@@ -278,8 +296,22 @@ function renderOpts(el, key, list){
     el.appendChild(b);
   });
 }
+function autoShift(){ const h = new Date().getHours(); return CONFIG.SHIFTS[h >= 8 && h < 16 ? 0 : h >= 16 ? 1 : 2]; }
+function renderShifts(){
+  const el = $('oShift'); el.innerHTML = '';
+  CONFIG.SHIFTS.forEach((v, i) => {
+    const b = document.createElement('button');
+    b.className = 'opt' + (pick.shift === v ? ' sel' : '');
+    b.innerHTML = `${v}<small>${CONFIG.SHIFT_TIMES[i]}</small>`;
+    b.onclick = () => { pick.shift = v; pick.shiftManual = true; LS.set('hasr_pick', pick); renderSetup(); };
+    el.appendChild(b);
+  });
+}
 function renderSetup(){
+  if (!pick.shiftManual) pick.shift = autoShift();
   renderOpts($('oGate'), 'gate', CONFIG.GATES);
+  renderOpts($('oGroup'), 'group', CONFIG.GROUPS);
+  renderShifts();
   renderLegends();
   if (!$('iCounter').value) $('iCounter').value = pick.counter || '';
   validateSetup();
@@ -294,9 +326,11 @@ function validateSetup(){
   const notesOk = $('iNotes').value.trim().length >= 5;
   $('mName').textContent = $('iCounter').value.trim() && !nameOk ? 'اكتب الاسم الثلاثي كاملاً (ثلاثة أسماء على الأقل)' : '';
   $('mNotes').textContent = '';
-  const ok = pick.gate && nameOk && notesOk && $('cTime').checked;
+  const ok = pick.gate && pick.group && pick.shift && nameOk && notesOk && $('cTime').checked;
   const missing = [];
-  if (!pick.gate) missing.push('اختيار البوابة');
+  if (!pick.gate) missing.push('البوابة');
+  if (!pick.group) missing.push('المجموعة');
+  if (!pick.shift) missing.push('الوردية');
   if (!nameOk) missing.push('الاسم الثلاثي');
   if (!notesOk) missing.push('الملاحظات');
   if (!$('cTime').checked) missing.push('تأكيد الوقت');
@@ -309,8 +343,8 @@ $('cTime').addEventListener('change', validateSetup);
 $('iNotes').addEventListener('input', validateSetup);
 $('btnStart').onclick = async () => {
   if ($('btnStart').disabled) return;
-  session = { sid: uuid(), gate: pick.gate, counter: nameParts($('iCounter').value).join(' '), notes: $('iNotes').value.trim(), start: new Date().toISOString() };
-  $('iNotes').value = '';
+  session = { sid: uuid(), gate: pick.gate, group: pick.group, shift: pick.shift, counter: nameParts($('iCounter').value).join(' '), notes: $('iNotes').value.trim(), start: new Date().toISOString() };
+  $('iNotes').value = ''; pick.shiftManual = false; LS.set('hasr_pick', pick);
   LS.set('hasr_session', session);
   sessRecs = [];
   $('cTime').checked = false;
@@ -346,7 +380,7 @@ async function addRecord(cat, dir, btn){
   const now = new Date();
   const rec = {
     id: uuid(), sid: session.sid, ts: now.toISOString(),
-    gate: session.gate, dir: dir, shift: '', group: '', counter: session.counter, notes: session.notes || '',
+    gate: session.gate, dir: dir, shift: session.shift || '', group: session.group || '', counter: session.counter, notes: session.notes || '',
     cat: cat.code, catName: cat.name, tariff: 0, load: '', device: DEVICE, status: 'سليم', synced: 0
   };
   sessRecs.push(rec);
@@ -400,9 +434,11 @@ $('btnEnd').onclick = async () => {
     bgSync();
     if (confirm(`تعذر رفع ${pend} سجل (لا يوجد اتصال).\nالبيانات محفوظة على الهاتف وسترفع لاحقاً.\n\nهل تريد تصدير ملف احتياطي الآن لإرساله للمنسق؟`)) await exportCsv(true);
   } else toast('تم رفع جميع البيانات ✔', 'ok');
+  const sum = buildSummary(pend);
   session = null; LS.del('hasr_session'); sessRecs = [];
   releaseWake();
   showSetup();
+  showSummary(sum);
 };
 
 /* ===================== الرفع والمزامنة ===================== */
@@ -510,6 +546,7 @@ $('fImport').onchange = async (e) => {
 
 /* ===================== الإعدادات ===================== */
 async function refreshSettings(){
+  renderSumList();
   $('sDev').textContent = DEVICE;
   $('sAll').textContent = await DB.count();
   const l = LS.get('hasr_last'); $('sLast').textContent = l ? fmtDate(new Date(l)) + ' ' + fmtTime(new Date(l)) : '—';
@@ -544,6 +581,144 @@ $('btnClear').onclick = async () => {
   refreshSettings(); toast('تم الحذف', 'ok');
 };
 
+/* ===================== ملخص الوردية ===================== */
+function buildSummary(pending){
+  const valid = sessRecs.filter(r => r.status === 'سليم');
+  const IN = CONFIG.DIRECTIONS[0], OUT = CONFIG.DIRECTIONS[1];
+  const rows = CONFIG.CATEGORIES.map(c => {
+    const i = valid.filter(r => r.cat === c.code && r.dir === IN).length;
+    const o = valid.filter(r => r.cat === c.code && r.dir === OUT).length;
+    return { name: c.name, in: i, out: o };
+  });
+  const first = valid.length ? valid[0].ts : session.start;
+  const sum = {
+    id: session.sid, gate: session.gate, group: session.group || '—', shift: session.shift || '—',
+    shiftTime: CONFIG.SHIFT_TIMES[CONFIG.SHIFTS.indexOf(session.shift)] || '',
+    counter: session.counter, notes: session.notes || '—', device: DEVICE,
+    start: session.start, firstRec: first, end: new Date().toISOString(),
+    rows, totalIn: rows.reduce((a, r) => a + r.in, 0), totalOut: rows.reduce((a, r) => a + r.out, 0),
+    cancelled: sessRecs.filter(r => r.status !== 'سليم').length, pending
+  };
+  const list = LS.get('hasr_summaries', []); list.unshift(sum); LS.set('hasr_summaries', list.slice(0, 10));
+  return sum;
+}
+let curSum = null;
+function drawSummary(sum){
+  const cv = $('sumCanvas'), W = 1080, P = 60;
+  const lines = wrapNotes(sum.notes);
+  const H = 1180 + lines.length * 46;
+  cv.width = W; cv.height = H;
+  const x = cv.getContext('2d');
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+  x.direction = 'rtl'; x.textBaseline = 'middle';
+  const L = t => '\u2066' + t + '\u2069';   // عزل النص اللاتيني (الأوقات والتواريخ) ليظهر بالترتيب الصحيح
+  const F = (w, s) => `${w} ${s}px Tahoma, "Segoe UI", "Noto Sans Arabic", Arial, sans-serif`;
+  // الترويسة
+  x.fillStyle = '#253765'; x.fillRect(0, 0, W, 170);
+  x.fillStyle = '#D4AF6A'; x.fillRect(0, 170, W, 8);
+  x.fillStyle = '#fff'; x.textAlign = 'right';
+  x.font = F('bold', 46); x.fillText('ملخص وردية الحصر', W - P, 62);
+  x.font = F('normal', 30); x.fillText('إدارة خدمات الطريق الدولي – حصر المركبات', W - P, 122);
+  // البيانات
+  const d1 = new Date(sum.start), d2 = new Date(sum.end);
+  const mins = Math.max(0, Math.round((d2 - d1) / 60000));
+  const info = [
+    ['البوابة', sum.gate], ['المجموعة', sum.group], ['الوردية', sum.shift + (sum.shiftTime ? '  (من ' + sum.shiftTime.split(' – ').map(L).join(' إلى ') + ')' : '')],
+    ['اسم العدّاد', sum.counter], ['التاريخ', L(fmtDate(d1))],
+    ['وقت الحصر', 'من ' + L(fmtTime(d1).slice(0, 5)) + ' إلى ' + L(fmtTime(d2).slice(0, 5)) + '   (المدة ' + L(pad(Math.floor(mins / 60)) + ':' + pad(mins % 60)) + ')']
+  ];
+  let y = 240;
+  info.forEach(([k, v], i) => {
+    if (i % 2 === 0) { x.fillStyle = '#f2f4f8'; x.fillRect(P, y - 32, W - 2 * P, 64); }
+    x.fillStyle = '#6b7486'; x.font = F('bold', 30); x.textAlign = 'right'; x.fillText(k, W - P - 20, y);
+    x.fillStyle = '#1b2333'; x.font = F('bold', 32); x.fillText(String(v), W - P - 260, y);
+    y += 64;
+  });
+  // الجدول
+  y += 30;
+  const cols = [W - P, W - P - 430, W - P - 610, W - P - 790];   // النوع | داخل | خارج | المجموع
+  x.fillStyle = '#253765'; x.fillRect(P, y - 36, W - 2 * P, 72);
+  x.fillStyle = '#fff'; x.font = F('bold', 32);
+  [['نوع المركبة', cols[0] - 20, 'right'], ['داخل', cols[1] - 80, 'center'], ['خارج', cols[2] - 80, 'center'], ['المجموع', cols[3] - 90, 'center']]
+    .forEach(([t, cx, al]) => { x.textAlign = al; x.fillText(t, cx, y); });
+  y += 72;
+  sum.rows.forEach((r, i) => {
+    x.fillStyle = i % 2 ? '#ffffff' : '#f7f8fb'; x.fillRect(P, y - 36, W - 2 * P, 72);
+    x.fillStyle = '#1b2333'; x.font = F('bold', 32); x.textAlign = 'right'; x.fillText(r.name, cols[0] - 20, y);
+    x.textAlign = 'center'; x.font = F('normal', 34);
+    x.fillText(String(r.in), cols[1] - 80, y); x.fillText(String(r.out), cols[2] - 80, y);
+    x.font = F('bold', 34); x.fillText(String(r.in + r.out), cols[3] - 90, y);
+    y += 72;
+  });
+  x.fillStyle = '#D4AF6A'; x.fillRect(P, y - 36, W - 2 * P, 78);
+  x.fillStyle = '#253765'; x.font = F('bold', 36); x.textAlign = 'right'; x.fillText('الإجمالي', cols[0] - 20, y);
+  x.textAlign = 'center';
+  x.fillText(String(sum.totalIn), cols[1] - 80, y); x.fillText(String(sum.totalOut), cols[2] - 80, y);
+  x.font = F('bold', 40); x.fillText(String(sum.totalIn + sum.totalOut), cols[3] - 90, y);
+  y += 100;
+  // الملاحظات والحالة
+  x.textAlign = 'right'; x.fillStyle = '#253765'; x.font = F('bold', 30); x.fillText('الملاحظات:', W - P, y); y += 48;
+  x.fillStyle = '#1b2333'; x.font = F('normal', 30);
+  lines.forEach(l => { x.fillText(l, W - P, y); y += 46; });
+  y += 20;
+  x.font = F('bold', 28);
+  if (sum.pending > 0) { x.fillStyle = '#c0392b'; x.fillText(`⚠ ${sum.pending} سجل لم يُرفع بعد — محفوظ على الهاتف ويُرفع عند توفر الإنترنت`, W - P, y); }
+  else { x.fillStyle = '#1e8e3e'; x.fillText('✔ تم رفع جميع بيانات الوردية', W - P, y); }
+  y += 50;
+  x.fillStyle = '#6b7486'; x.font = F('normal', 24);
+  x.fillText(`التسجيلات الملغاة: ${sum.cancelled}   ·   الجهاز: ${L(sum.device)}   ·   أُنشئ: ${L(fmtDate(d2) + ' ' + fmtTime(d2))}`, W - P, y);
+}
+function wrapNotes(t){
+  const words = String(t).split(/\s+/), out = []; let line = '';
+  words.forEach(w => { if ((line + ' ' + w).trim().length > 52) { out.push(line); line = w; } else line = (line + ' ' + w).trim(); });
+  if (line) out.push(line);
+  return out.slice(0, 6);
+}
+function showSummary(sum){ curSum = sum; drawSummary(sum); $('mSummary').classList.remove('hidden'); }
+function sumFileName(ext){ const d = new Date(curSum.end); return `ملخص_${curSum.gate.replace('البوابة ', '')}_${fmtDate(d)}_${pad(d.getHours())}${pad(d.getMinutes())}.${ext}`; }
+const canvasJpeg = () => new Promise(res => $('sumCanvas').toBlob(b => res(b), 'image/jpeg', 0.92));
+async function makePdf(){
+  // ملف PDF بصفحة واحدة يحتوي صورة الملخص (يعمل دون إنترنت ودون مكتبات)
+  const jpg = new Uint8Array(await (await canvasJpeg()).arrayBuffer());
+  const cv = $('sumCanvas'), pw = 595.28, ph = +(pw * cv.height / cv.width).toFixed(2);
+  const enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0;
+  const push = (d) => { const b = typeof d === 'string' ? enc.encode(d) : d; parts.push(b); len += b.length; };
+  const obj = (n, body) => { offs[n] = len; push(`${n} 0 obj\n`); body(); push('\nendobj\n'); };
+  push('%PDF-1.4\n');
+  obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => push('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'));
+  obj(3, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`));
+  obj(4, () => { push(`<< /Type /XObject /Subtype /Image /Width ${cv.width} /Height ${cv.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`); push(jpg); push('\nendstream'); });
+  const content = `q ${pw} 0 0 ${ph} 0 0 cm /Im0 Do Q`;
+  obj(5, () => push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
+  const xref = len;
+  push(`xref\n0 6\n0000000000 65535 f \n` + [1, 2, 3, 4, 5].map(n => String(offs[n]).padStart(10, '0') + ' 00000 n \n').join(''));
+  push(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+function download(blob, name){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+$('btnSumJpg').onclick = async () => { download(await canvasJpeg(), sumFileName('jpg')); toast('تم حفظ الصورة', 'ok'); };
+$('btnSumPdf').onclick = async () => { download(await makePdf(), sumFileName('pdf')); toast('تم حفظ ملف PDF', 'ok'); };
+$('btnSumShare').onclick = async () => {
+  const f = new File([await canvasJpeg()], sumFileName('jpg'), { type: 'image/jpeg' });
+  if (navigator.canShare && navigator.canShare({ files: [f] })) {
+    try { await navigator.share({ files: [f], title: 'ملخص الوردية', text: `ملخص وردية ${curSum.gate} – ${curSum.counter}` }); } catch(e){}
+  } else { download(f, f.name); toast('المشاركة غير مدعومة — تم حفظ الصورة', 'ok'); }
+};
+$('btnSumClose').onclick = () => $('mSummary').classList.add('hidden');
+function renderSumList(){
+  const list = LS.get('hasr_summaries', []);
+  $('sumList').innerHTML = list.length ? '' : 'لا توجد ملخصات بعد';
+  list.forEach(s => {
+    const b = document.createElement('button'); b.className = 'secondary'; b.style.cssText = 'width:100%;margin-top:6px;text-align:right';
+    const d = new Date(s.end);
+    b.textContent = `${fmtDate(d)} ${fmtTime(d).slice(0, 5)} · ${s.gate} · ${s.shift} · ${s.totalIn + s.totalOut} مركبة`;
+    b.onclick = () => { $('mSettings').classList.add('hidden'); showSummary(s); };
+    $('sumList').appendChild(b);
+  });
+}
+
 /* ===================== إبقاء الشاشة مضاءة ===================== */
 let wakeLock = null;
 async function requestWake(){ try { if ('wakeLock' in navigator && session) wakeLock = await navigator.wakeLock.request('screen'); } catch(e){} }
@@ -558,7 +733,7 @@ function showSetup(){
 }
 async function showCount(){
   $('vSetup').classList.add('hidden'); $('vCount').classList.remove('hidden'); $('footer').classList.remove('hidden');
-  $('hSub').textContent = `${session.gate} • ${session.counter}`;
+  $('hSub').textContent = `${session.gate} • ${session.group || ''} • الوردية ${session.shift || ''} • ${session.counter}`;
   buildGrid(); renderLegends();
   sessRecs = (await DB.byIndex('sid', session.sid)).sort((a, b) => a.ts.localeCompare(b.ts));
   updateCounts(); refreshPending(); requestWake();
