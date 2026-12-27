@@ -246,7 +246,7 @@ footer .end{border-color:var(--red);color:var(--red)}
     <div class="row">
       <button class="secondary" id="btnSumJpg">حفظ صورة JPG</button>
       <button class="secondary" id="btnSumPdf">حفظ PDF</button>
-      <button class="secondary" id="btnSumShare" style="background:var(--grn);color:#fff;border-color:var(--grn)">مشاركة الملخص والصورة (واتساب)</button>
+      <button class="secondary" id="btnSumShare" style="background:var(--grn);color:#fff;border-color:var(--grn)">مشاركة الكل (واتساب)</button>
     </div>
     <div class="row">
       <button class="secondary" id="btnSumMap">📍 فتح الموقع على الخريطة</button>
@@ -262,7 +262,7 @@ footer .end{border-color:var(--red);color:var(--red)}
     <video id="videoPrev" class="hidden" controls playsinline style="width:100%;border-radius:10px;margin-top:10px"></video>
     <div class="row hidden" id="mediaSaveRow">
       <button class="secondary hidden" id="btnPhotoSave">حفظ الصورة</button>
-      <button class="secondary hidden" id="btnVideoShare" style="background:var(--grn);color:#fff;border-color:var(--grn)">مشاركة الفيديو (واتساب)</button>
+      <button class="secondary hidden" id="btnVideoShare" style="background:var(--grn);color:#fff;border-color:var(--grn)">مشاركة الفيديو وحده</button>
       <button class="secondary hidden" id="btnVideoSave">حفظ الفيديو</button>
     </div>
     <div class="row"><button class="primary" id="btnSumClose" style="margin-top:6px">إغلاق</button></div>
@@ -829,10 +829,18 @@ $('btnSumShare').onclick = () => {
   if (!sumBlob) return toast('لحظة... جارٍ تجهيز الملخص، أعد الضغط', 'err');
   const files = [new File([sumBlob], sumFileName('jpg'), { type: 'image/jpeg' })];
   if (curPhoto) files.push(new File([curPhoto], mediaName('jpg'), { type: 'image/jpeg' }));
+  if (curVideo) files.push(new File([curVideo], mediaName(curVideoExt), { type: curVideoExt === 'mp4' ? 'video/mp4' : 'video/webm' }));
+  // المحاولة الأولى: الملخص + الصورة + الفيديو معاً في رسالة واحدة
   tryShare({ files, text: shareText() })
     .catch(err => {
       if (err.name === 'AbortError') return;
-      // محاولة ثانية: الملخص وحده
+      const imgs = files.filter(f => f.type.startsWith('image'));
+      if (imgs.length < files.length){
+        // الهاتف رفض الخليط: نرسل الصور، والفيديو يُرسل بزره الخاص
+        return tryShare({ files: imgs, text: shareText() })
+          .then(() => toast('هاتفك لا يرسل الصور والفيديو معاً — أُرسلت الصور، أرسل الفيديو بزر "مشاركة الفيديو"', 'err'))
+          .catch(e2 => shareFallback(e2, files));
+      }
       if (files.length > 1) return tryShare({ files: [files[0]], text: shareText() }).catch(e2 => shareFallback(e2, files));
       shareFallback(err, files);
     });
@@ -901,7 +909,7 @@ $('btnCam').onclick = openCam;
 $('btnCamClose').onclick = closeCam;
 $('btnSnap').onclick = async () => {
   curPhoto = await new Promise(r => $('camCanvas').toBlob(r, 'image/jpeg', 0.88));
-  closeCam(); showMedia(); toast('تم التقاط الصورة — اضغط "مشاركة الملخص والصورة"', 'ok');
+  closeCam(); showMedia(); toast('تم التقاط الصورة — اضغط "مشاركة الكل"', 'ok');
 };
 $('btnRec').onclick = () => {
   if (recorder && recorder.state === 'recording'){ recorder.stop(); return; }
@@ -916,7 +924,7 @@ $('btnRec').onclick = () => {
   recorder.onstop = () => {
     clearInterval(recTimer);
     curVideo = new Blob(recChunks, { type: curVideoExt === 'mp4' ? 'video/mp4' : 'video/webm' });
-    closeCam(); showMedia(); toast('تم تسجيل الفيديو — اضغط "مشاركة الفيديو"', 'ok');
+    closeCam(); showMedia(); toast('تم تسجيل الفيديو — اضغط "مشاركة الكل"', 'ok');
   };
   recorder.start(1000); recStart = Date.now();
   $('btnRec').classList.add('on'); $('btnRec').textContent = '⏹ إيقاف'; $('recBadge').classList.remove('hidden'); $('recSec').textContent = '0';
