@@ -246,14 +246,14 @@ footer .end{border-color:var(--red);color:var(--red)}
     <div class="row">
       <button class="secondary" id="btnSumJpg">حفظ صورة JPG</button>
       <button class="secondary" id="btnSumPdf">حفظ PDF</button>
-      <button class="secondary" id="btnSumShare">مشاركة (واتساب...)</button>
+      <button class="secondary" id="btnSumShare" style="background:var(--grn);color:#fff;border-color:var(--grn)">مشاركة الملخص والصورة (واتساب)</button>
     </div>
     <div class="row">
       <button class="secondary" id="btnSumMap">📍 فتح الموقع على الخريطة</button>
       <button class="secondary" id="btnSumWa">إرسال رابط الموقع عبر واتساب</button>
     </div>
     <h3 style="margin-top:16px">صورة موقع الحصر</h3>
-    <p class="note">صوّر مكانك بصورة أو فيديو قصير (حتى 20 ثانية) من داخل البرنامج، ويُطبع عليه اسمك والبوابة والوقت والإحداثيات. ثم أرسله مع الملخص بزر "مشاركة".</p>
+    <p class="note">صوّر مكانك بصورة أو فيديو قصير (حتى 20 ثانية) من داخل البرنامج، ويُطبع عليه اسمك والبوابة والوقت والإحداثيات. ثم أرسله بأزرار المشاركة.</p>
     <div class="row">
       <button class="secondary" id="btnCam">📷 تصوير الموقع (صورة أو فيديو)</button>
       <input type="file" id="fPhoto" accept="image/*" capture="environment" class="hidden">
@@ -262,6 +262,7 @@ footer .end{border-color:var(--red);color:var(--red)}
     <video id="videoPrev" class="hidden" controls playsinline style="width:100%;border-radius:10px;margin-top:10px"></video>
     <div class="row hidden" id="mediaSaveRow">
       <button class="secondary hidden" id="btnPhotoSave">حفظ الصورة</button>
+      <button class="secondary hidden" id="btnVideoShare" style="background:var(--grn);color:#fff;border-color:var(--grn)">مشاركة الفيديو (واتساب)</button>
       <button class="secondary hidden" id="btnVideoSave">حفظ الفيديو</button>
     </div>
     <div class="row"><button class="primary" id="btnSumClose" style="margin-top:6px">إغلاق</button></div>
@@ -775,11 +776,15 @@ function wrapNotes(t){
 }
 function showSummary(sum){
   curSum = sum; curPhoto = null; curVideo = null;
-  ['photoPrev', 'videoPrev', 'btnPhotoSave', 'btnVideoSave', 'mediaSaveRow'].forEach(id => $(id).classList.add('hidden'));
+  ['photoPrev', 'videoPrev', 'btnPhotoSave', 'btnVideoSave', 'btnVideoShare', 'mediaSaveRow'].forEach(id => $(id).classList.add('hidden'));
   drawSummary(sum); $('mSummary').classList.remove('hidden');
+  sumBlob = null; $('sumCanvas').toBlob(b => sumBlob = b, 'image/jpeg', 0.92);   // يُجهَّز مسبقاً لتعمل المشاركة فور الضغط
   LS.set('hasr_sumopen', sum.id);   // لإعادة فتح الملخص إذا أُغلق البرنامج قبل إغلاقه
 }
-function sumFileName(ext){ const d = new Date(curSum.end); return `ملخص_${curSum.gate.replace('البوابة ', '')}_${fmtDate(d)}_${pad(d.getHours())}${pad(d.getMinutes())}.${ext}`; }
+let sumBlob = null;
+const GATE_EN = { 'البوابة الشرقية': 'East', 'البوابة الغربية': 'West', 'البوابة الجنوبية': 'South' };
+// أسماء ملفات بحروف لاتينية لأن بعض الهواتف ترفض مشاركة الملفات ذات الأسماء العربية
+function sumFileName(ext){ const d = new Date(curSum.end); return `summary_${GATE_EN[curSum.gate] || 'gate'}_${fmtDate(d)}_${pad(d.getHours())}${pad(d.getMinutes())}.${ext}`; }
 const canvasJpeg = () => new Promise(res => $('sumCanvas').toBlob(b => res(b), 'image/jpeg', 0.92));
 async function makePdf(){
   // ملف PDF بصفحة واحدة يحتوي صورة الملخص (يعمل دون إنترنت ودون مكتبات)
@@ -808,14 +813,34 @@ function shareText(){
   const ml = mapsLink(curSum.endLoc);
   return `ملخص وردية الحصر\n${curSum.gate} · ${curSum.group} · الوردية ${curSum.shift}\nالعدّاد: ${curSum.counter}\nالإجمالي: ${curSum.totalIn + curSum.totalOut} (داخل ${curSum.totalIn} / خارج ${curSum.totalOut})\nموقع الإنهاء: ${ml || locText(curSum.endLoc)}`;
 }
-$('btnSumShare').onclick = async () => {
-  const files = [new File([await canvasJpeg()], sumFileName('jpg'), { type: 'image/jpeg' })];
+// المشاركة تُستدعى فوراً عند الضغط (دون انتظار) لأن المتصفح يرفضها إذا تأخرت عن ضغطة المستخدم
+function tryShare(data){
+  if (!navigator.share) return Promise.reject(Object.assign(new Error('unsupported'), { name: 'Unsupported' }));
+  if (data.files && navigator.canShare && !navigator.canShare({ files: data.files })) return Promise.reject(Object.assign(new Error('files'), { name: 'FilesNotSupported' }));
+  return navigator.share(data);
+}
+function shareFallback(err, files){
+  if (err && err.name === 'AbortError') return;                       // المستخدم أغلق نافذة المشاركة بنفسه
+  files.forEach(f => download(f, f.name));
+  toast('تعذرت المشاركة المباشرة (' + (err && err.name || 'خطأ') + ') — حُفظت الملفات في الهاتف، وسيُفتح واتساب لإرسال النص والرابط', 'err');
+  setTimeout(() => window.open('https://wa.me/?text=' + encodeURIComponent(shareText()), '_blank'), 1200);
+}
+$('btnSumShare').onclick = () => {
+  if (!sumBlob) return toast('لحظة... جارٍ تجهيز الملخص، أعد الضغط', 'err');
+  const files = [new File([sumBlob], sumFileName('jpg'), { type: 'image/jpeg' })];
   if (curPhoto) files.push(new File([curPhoto], mediaName('jpg'), { type: 'image/jpeg' }));
-  if (curVideo) files.push(new File([curVideo], mediaName(curVideoExt), { type: curVideo.type }));
-  if (navigator.canShare && navigator.canShare({ files })) {
-    try { await navigator.share({ files, title: 'ملخص الوردية', text: shareText() }); }
-    catch(e){ if (e.name !== 'AbortError' && files.length > 1){ try { await navigator.share({ files: files.filter(f => !f.type.startsWith('video')), text: shareText() }); toast('أُرسل الملخص والصورة — أرسل الفيديو بزر "حفظ الفيديو" ثم من المعرض', 'err'); } catch(_){} } }
-  } else { files.forEach(f => download(f, f.name)); toast('المشاركة غير مدعومة — تم حفظ الملفات', 'ok'); }
+  tryShare({ files, text: shareText() })
+    .catch(err => {
+      if (err.name === 'AbortError') return;
+      // محاولة ثانية: الملخص وحده
+      if (files.length > 1) return tryShare({ files: [files[0]], text: shareText() }).catch(e2 => shareFallback(e2, files));
+      shareFallback(err, files);
+    });
+};
+$('btnVideoShare').onclick = () => {
+  if (!curVideo) return;
+  const f = new File([curVideo], mediaName(curVideoExt), { type: curVideoExt === 'mp4' ? 'video/mp4' : 'video/webm' });
+  tryShare({ files: [f], text: shareText() }).catch(err => shareFallback(err, [f]));
 };
 $('btnSumMap').onclick = () => { const ml = mapsLink(curSum.endLoc); if (!ml) return toast('لم يُحدد الموقع لهذه الوردية', 'err'); window.open(ml, '_blank'); };
 $('btnSumWa').onclick = () => { window.open('https://wa.me/?text=' + encodeURIComponent(shareText()), '_blank'); };
@@ -870,13 +895,13 @@ function closeCam(){
 function showMedia(){
   $('mediaSaveRow').classList.remove('hidden');
   if (curPhoto){ $('photoPrev').src = URL.createObjectURL(curPhoto); $('photoPrev').classList.remove('hidden'); $('btnPhotoSave').classList.remove('hidden'); }
-  if (curVideo){ $('videoPrev').src = URL.createObjectURL(curVideo); $('videoPrev').classList.remove('hidden'); $('btnVideoSave').classList.remove('hidden'); }
+  if (curVideo){ $('videoPrev').src = URL.createObjectURL(curVideo); $('videoPrev').classList.remove('hidden'); $('btnVideoSave').classList.remove('hidden'); $('btnVideoShare').classList.remove('hidden'); }
 }
 $('btnCam').onclick = openCam;
 $('btnCamClose').onclick = closeCam;
 $('btnSnap').onclick = async () => {
   curPhoto = await new Promise(r => $('camCanvas').toBlob(r, 'image/jpeg', 0.88));
-  closeCam(); showMedia(); toast('تم التقاط الصورة — اضغط "مشاركة" لإرسالها', 'ok');
+  closeCam(); showMedia(); toast('تم التقاط الصورة — اضغط "مشاركة الملخص والصورة"', 'ok');
 };
 $('btnRec').onclick = () => {
   if (recorder && recorder.state === 'recording'){ recorder.stop(); return; }
@@ -890,8 +915,8 @@ $('btnRec').onclick = () => {
   recorder.ondataavailable = ev => { if (ev.data && ev.data.size) recChunks.push(ev.data); };
   recorder.onstop = () => {
     clearInterval(recTimer);
-    curVideo = new Blob(recChunks, { type: type || 'video/webm' });
-    closeCam(); showMedia(); toast('تم تسجيل الفيديو — اضغط "مشاركة" لإرساله', 'ok');
+    curVideo = new Blob(recChunks, { type: curVideoExt === 'mp4' ? 'video/mp4' : 'video/webm' });
+    closeCam(); showMedia(); toast('تم تسجيل الفيديو — اضغط "مشاركة الفيديو"', 'ok');
   };
   recorder.start(1000); recStart = Date.now();
   $('btnRec').classList.add('on'); $('btnRec').textContent = '⏹ إيقاف'; $('recBadge').classList.remove('hidden'); $('recSec').textContent = '0';
@@ -912,7 +937,7 @@ $('fPhoto').onchange = async (e) => {
   } catch(err){ toast('تعذر تجهيز الصورة', 'err'); }
   busy();
 };
-const mediaName = ext => sumFileName(ext).replace('ملخص_', 'موقع_الحصر_');
+const mediaName = ext => sumFileName(ext).replace('summary_', 'site_');
 $('btnPhotoSave').onclick = () => { if (curPhoto) download(curPhoto, mediaName('jpg')); };
 $('btnVideoSave').onclick = () => { if (curVideo) download(curVideo, mediaName(curVideoExt)); };
 $('btnSumClose').onclick = () => { $('mSummary').classList.add('hidden'); LS.del('hasr_sumopen'); };
