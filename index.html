@@ -247,14 +247,14 @@ footer .end{border-color:var(--red);color:var(--red)}
     <div class="row">
       <button class="secondary" id="btnSumJpg">حفظ صورة JPG</button>
       <button class="secondary" id="btnSumPdf">حفظ PDF</button>
-      <button class="secondary" id="btnSumShare" style="background:var(--grn);color:#fff;border-color:var(--grn)">مشاركة الكل (واتساب)</button>
+      <button class="secondary" id="btnSumShare" style="background:var(--grn);color:#fff;border-color:var(--grn)">مشاركة الملخص (واتساب)</button>
     </div>
     <div class="row">
       <button class="secondary" id="btnSumMap">📍 فتح الموقع على الخريطة</button>
-      <button class="secondary" id="btnSumWa">إرسال رابط الموقع عبر واتساب</button>
+      <button class="secondary" id="btnSumWa" style="background:var(--grn);color:#fff;border-color:var(--grn)">إرسال رابط الموقع (واتساب)</button>
     </div>
     <h3 style="margin-top:16px">صورة موقع الحصر</h3>
-    <p class="note">صوّر مكانك بصورة أو فيديو قصير (حتى 20 ثانية) من داخل البرنامج، ويُطبع عليه اسمك والبوابة والوقت والإحداثيات. ثم أرسله بأزرار المشاركة.</p>
+    <p class="note">صوّر مكانك بصورة أو فيديو قصير (حتى 20 ثانية) من داخل البرنامج، ويُطبع عليه اسمك والبوابة والوقت والإحداثيات. ثم أرسل كل ملف بزره.</p>
     <div class="row">
       <button class="secondary" id="btnCam">📷 تصوير الموقع (صورة أو فيديو)</button>
       <input type="file" id="fPhoto" accept="image/*" capture="environment" class="hidden">
@@ -262,8 +262,9 @@ footer .end{border-color:var(--red);color:var(--red)}
     <img id="photoPrev" class="hidden" alt="صورة الموقع">
     <video id="videoPrev" class="hidden" controls playsinline style="width:100%;border-radius:10px;margin-top:10px"></video>
     <div class="row hidden" id="mediaSaveRow">
+      <button class="secondary hidden" id="btnPhotoShare" style="background:var(--grn);color:#fff;border-color:var(--grn)">مشاركة صورة الموقع</button>
       <button class="secondary hidden" id="btnPhotoSave">حفظ الصورة</button>
-      <button class="secondary hidden" id="btnVideoShare" style="background:var(--grn);color:#fff;border-color:var(--grn)">مشاركة الفيديو وحده</button>
+      <button class="secondary hidden" id="btnVideoShare" style="background:var(--grn);color:#fff;border-color:var(--grn)">مشاركة الفيديو</button>
       <button class="secondary hidden" id="btnVideoSave">حفظ الفيديو</button>
     </div>
     <div class="row"><button class="primary" id="btnSumClose" style="margin-top:6px">إغلاق</button></div>
@@ -778,7 +779,7 @@ function wrapNotes(t){
 }
 function showSummary(sum){
   curSum = sum; curPhoto = null; curVideo = null;
-  ['photoPrev', 'videoPrev', 'btnPhotoSave', 'btnVideoSave', 'btnVideoShare', 'mediaSaveRow'].forEach(id => $(id).classList.add('hidden'));
+  ['photoPrev', 'videoPrev', 'btnPhotoSave', 'btnPhotoShare', 'btnVideoSave', 'btnVideoShare', 'mediaSaveRow'].forEach(id => $(id).classList.add('hidden'));
   drawSummary(sum); $('mSummary').classList.remove('hidden');
   sumBlob = null; $('sumCanvas').toBlob(b => sumBlob = b, 'image/jpeg', 0.92);   // يُجهَّز مسبقاً لتعمل المشاركة فور الضغط
   LS.set('hasr_sumopen', sum.id);   // لإعادة فتح الملخص إذا أُغلق البرنامج قبل إغلاقه
@@ -824,29 +825,17 @@ function shareFailed(err, files){
   files.forEach(f => download(f, f.name));
   toast('تعذر الإرسال المباشر (' + ((err && err.name) || 'خطأ') + ') — حُفظت الملفات في الهاتف، أرسلها من المعرض عبر واتساب', 'err');
 }
-// المشاركة تُستدعى مرة واحدة فوراً عند الضغط: نختار مسبقاً أكبر مجموعة ملفات يقبلها الهاتف
+// كل ملف يُشارك وحده ودون نص مرافق، لأن واتساب في بعض الهواتف يأخذ النص ويتجاهل الملف
+function shareOne(f){
+  if (!navigator.share || !canShareFiles([f])) return shareFailed({ name: 'FilesNotSupported', message: 'الهاتف لا يقبل مشاركة الملفات من المتصفح' }, [f]);
+  navigator.share({ files: [f] }).catch(err => shareFailed(err, [f]));
+}
 $('btnSumShare').onclick = () => {
   if (!sumBlob) return toast('لحظة... جارٍ تجهيز الملخص، أعد الضغط', 'err');
-  const sumF = new File([sumBlob], sumFileName('jpg'), { type: 'image/jpeg' });
-  const photoF = curPhoto ? new File([curPhoto], mediaName('jpg'), { type: 'image/jpeg' }) : null;
-  const videoF = curVideo ? new File([curVideo], mediaName(curVideoExt), { type: curVideoExt === 'mp4' ? 'video/mp4' : 'video/webm' }) : null;
-  const all = [sumF, photoF, videoF].filter(Boolean), imgs = [sumF, photoF].filter(Boolean);
-  if (!navigator.share) return shareFailed({ name: 'NoShare', message: 'المتصفح لا يدعم المشاركة' }, all);
-  let files = null, note = '';
-  if (canShareFiles(all)) files = all;
-  else if (canShareFiles(imgs)) { files = imgs; if (videoF) note = 'هاتفك لا يرسل الفيديو مع الصور — أرسل الفيديو بزر "مشاركة الفيديو وحده"'; }
-  else if (canShareFiles([sumF])) { files = [sumF]; note = 'هاتفك يقبل إرسال ملف واحد فقط — أرسل الصورة والفيديو بأزرار الحفظ'; }
-  if (!files) return shareFailed({ name: 'FilesNotSupported', message: 'الهاتف لا يقبل مشاركة الملفات من المتصفح' }, all);
-  navigator.share({ files, text: shareText() })
-    .then(() => { if (note) toast(note, 'err'); })
-    .catch(err => shareFailed(err, files));
+  shareOne(new File([sumBlob], sumFileName('jpg'), { type: 'image/jpeg' }));
 };
-$('btnVideoShare').onclick = () => {
-  if (!curVideo) return;
-  const f = new File([curVideo], mediaName(curVideoExt), { type: curVideoExt === 'mp4' ? 'video/mp4' : 'video/webm' });
-  if (!navigator.share || !canShareFiles([f])) return shareFailed({ name: 'VideoNotSupported', message: 'الهاتف لا يقبل مشاركة هذا الفيديو' }, [f]);
-  navigator.share({ files: [f] }).catch(err => shareFailed(err, [f]));
-};
+$('btnPhotoShare').onclick = () => { if (curPhoto) shareOne(new File([curPhoto], mediaName('jpg'), { type: 'image/jpeg' })); };
+$('btnVideoShare').onclick = () => { if (curVideo) shareOne(new File([curVideo], mediaName(curVideoExt), { type: curVideoExt === 'mp4' ? 'video/mp4' : 'video/webm' })); };
 $('btnSumMap').onclick = () => { const ml = mapsLink(curSum.endLoc); if (!ml) return toast('لم يُحدد الموقع لهذه الوردية', 'err'); window.open(ml, '_blank'); };
 $('btnSumWa').onclick = () => { window.open('https://wa.me/?text=' + encodeURIComponent(shareText()), '_blank'); };
 
@@ -899,14 +888,14 @@ function closeCam(){
 }
 function showMedia(){
   $('mediaSaveRow').classList.remove('hidden');
-  if (curPhoto){ $('photoPrev').src = URL.createObjectURL(curPhoto); $('photoPrev').classList.remove('hidden'); $('btnPhotoSave').classList.remove('hidden'); }
+  if (curPhoto){ $('photoPrev').src = URL.createObjectURL(curPhoto); $('photoPrev').classList.remove('hidden'); $('btnPhotoSave').classList.remove('hidden'); $('btnPhotoShare').classList.remove('hidden'); }
   if (curVideo){ $('videoPrev').src = URL.createObjectURL(curVideo); $('videoPrev').classList.remove('hidden'); $('btnVideoSave').classList.remove('hidden'); $('btnVideoShare').classList.remove('hidden'); }
 }
 $('btnCam').onclick = openCam;
 $('btnCamClose').onclick = closeCam;
 $('btnSnap').onclick = async () => {
   curPhoto = await new Promise(r => $('camCanvas').toBlob(r, 'image/jpeg', 0.88));
-  closeCam(); showMedia(); toast('تم التقاط الصورة — اضغط "مشاركة الكل"', 'ok');
+  closeCam(); showMedia(); toast('تم التقاط الصورة — اضغط زر المشاركة تحته', 'ok');
 };
 $('btnRec').onclick = () => {
   if (recorder && recorder.state === 'recording'){ recorder.stop(); return; }
@@ -921,7 +910,7 @@ $('btnRec').onclick = () => {
   recorder.onstop = () => {
     clearInterval(recTimer);
     curVideo = new Blob(recChunks, { type: curVideoExt === 'mp4' ? 'video/mp4' : 'video/webm' });
-    closeCam(); showMedia(); toast('تم تسجيل الفيديو — اضغط "مشاركة الكل"', 'ok');
+    closeCam(); showMedia(); toast('تم تسجيل الفيديو — اضغط زر المشاركة تحته', 'ok');
   };
   recorder.start(1000); recStart = Date.now();
   $('btnRec').classList.add('on'); $('btnRec').textContent = '⏹ إيقاف'; $('recBadge').classList.remove('hidden'); $('recSec').textContent = '0';
