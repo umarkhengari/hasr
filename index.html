@@ -72,6 +72,15 @@ textarea{width:100%;padding:12px;border:2px solid #d6dbe6;border-radius:10px;fon
 .locnote{background:#fdecea;border:1px solid #e6a49c;color:#7b1f16;border-radius:12px;padding:10px 12px;margin-top:12px;font-size:14px;line-height:1.7}
 #busy{position:fixed;inset:0;background:rgba(10,15,30,.6);z-index:40;display:flex;align-items:center;justify-content:center}
 #busy div{background:#fff;border-radius:14px;padding:18px 22px;font-weight:700;color:var(--navy);max-width:80%;text-align:center;line-height:1.7}
+#mCam{position:fixed;inset:0;background:#000;z-index:35;display:flex;flex-direction:column}
+#mCam.hidden{display:none}
+.camwrap{flex:1;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#camCanvas{max-width:100%;max-height:100%}
+#recBadge{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:#c0392b;color:#fff;font-weight:800;padding:6px 14px;border-radius:20px}
+.cambar{display:flex;gap:10px;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:#111}
+.cambar button{flex:1;padding:16px 6px;border:0;border-radius:14px;font-size:17px;font-weight:800;font-family:inherit;background:#333;color:#fff}
+.cambar .snap{background:var(--gold);color:var(--navy)}.cambar .rec{background:var(--red)}
+.cambar .rec.on{background:#fff;color:var(--red)}
 #photoPrev{width:100%;border-radius:10px;margin-top:10px;border:1px solid #e2e6ee}
 .req{color:var(--red);font-size:12px;font-weight:700}
 .fieldmsg{color:var(--red);font-size:13px;min-height:18px;margin-top:4px}
@@ -244,17 +253,33 @@ footer .end{border-color:var(--red);color:var(--red)}
       <button class="secondary" id="btnSumWa">إرسال رابط الموقع عبر واتساب</button>
     </div>
     <h3 style="margin-top:16px">صورة موقع الحصر</h3>
-    <p class="note">التقط صورة لمكانك الآن، ويُطبع عليها اسمك والبوابة والوقت والإحداثيات. ثم أرسلها مع الملخص بزر "مشاركة".</p>
+    <p class="note">صوّر مكانك بصورة أو فيديو قصير (حتى 20 ثانية) من داخل البرنامج، ويُطبع عليه اسمك والبوابة والوقت والإحداثيات. ثم أرسله مع الملخص بزر "مشاركة".</p>
     <div class="row">
-      <button class="secondary" id="btnPhoto">📷 تصوير الموقع</button>
-      <button class="secondary hidden" id="btnPhotoSave">حفظ الصورة</button>
+      <button class="secondary" id="btnCam">📷 تصوير الموقع (صورة أو فيديو)</button>
       <input type="file" id="fPhoto" accept="image/*" capture="environment" class="hidden">
     </div>
     <img id="photoPrev" class="hidden" alt="صورة الموقع">
+    <video id="videoPrev" class="hidden" controls playsinline style="width:100%;border-radius:10px;margin-top:10px"></video>
+    <div class="row hidden" id="mediaSaveRow">
+      <button class="secondary hidden" id="btnPhotoSave">حفظ الصورة</button>
+      <button class="secondary hidden" id="btnVideoSave">حفظ الفيديو</button>
+    </div>
     <div class="row"><button class="primary" id="btnSumClose" style="margin-top:6px">إغلاق</button></div>
   </div>
 </div>
 
+<div id="mCam" class="hidden">
+  <div class="camwrap">
+    <video id="camVideo" autoplay playsinline muted class="hidden"></video>
+    <canvas id="camCanvas"></canvas>
+    <div id="recBadge" class="hidden">● تسجيل <span id="recSec">0</span>/20</div>
+  </div>
+  <div class="cambar">
+    <button id="btnCamClose">✕ إغلاق</button>
+    <button id="btnSnap" class="snap">📷 صورة</button>
+    <button id="btnRec" class="rec">⏺ فيديو</button>
+  </div>
+</div>
 <div id="busy" class="hidden"><div id="busyTxt"></div></div>
 <div id="toast"></div>
 
@@ -748,7 +773,12 @@ function wrapNotes(t){
   if (line) out.push(line);
   return out.slice(0, 6);
 }
-function showSummary(sum){ curSum = sum; curPhoto = null; $('photoPrev').classList.add('hidden'); $('btnPhotoSave').classList.add('hidden'); drawSummary(sum); $('mSummary').classList.remove('hidden'); }
+function showSummary(sum){
+  curSum = sum; curPhoto = null; curVideo = null;
+  ['photoPrev', 'videoPrev', 'btnPhotoSave', 'btnVideoSave', 'mediaSaveRow'].forEach(id => $(id).classList.add('hidden'));
+  drawSummary(sum); $('mSummary').classList.remove('hidden');
+  LS.set('hasr_sumopen', sum.id);   // لإعادة فتح الملخص إذا أُغلق البرنامج قبل إغلاقه
+}
 function sumFileName(ext){ const d = new Date(curSum.end); return `ملخص_${curSum.gate.replace('البوابة ', '')}_${fmtDate(d)}_${pad(d.getHours())}${pad(d.getMinutes())}.${ext}`; }
 const canvasJpeg = () => new Promise(res => $('sumCanvas').toBlob(b => res(b), 'image/jpeg', 0.92));
 async function makePdf(){
@@ -780,50 +810,112 @@ function shareText(){
 }
 $('btnSumShare').onclick = async () => {
   const files = [new File([await canvasJpeg()], sumFileName('jpg'), { type: 'image/jpeg' })];
-  if (curPhoto) files.push(new File([curPhoto], sumFileName('jpg').replace('ملخص_', 'صورة_الموقع_'), { type: 'image/jpeg' }));
+  if (curPhoto) files.push(new File([curPhoto], mediaName('jpg'), { type: 'image/jpeg' }));
+  if (curVideo) files.push(new File([curVideo], mediaName(curVideoExt), { type: curVideo.type }));
   if (navigator.canShare && navigator.canShare({ files })) {
-    try { await navigator.share({ files, title: 'ملخص الوردية', text: shareText() }); } catch(e){}
+    try { await navigator.share({ files, title: 'ملخص الوردية', text: shareText() }); }
+    catch(e){ if (e.name !== 'AbortError' && files.length > 1){ try { await navigator.share({ files: files.filter(f => !f.type.startsWith('video')), text: shareText() }); toast('أُرسل الملخص والصورة — أرسل الفيديو بزر "حفظ الفيديو" ثم من المعرض', 'err'); } catch(_){} } }
   } else { files.forEach(f => download(f, f.name)); toast('المشاركة غير مدعومة — تم حفظ الملفات', 'ok'); }
 };
 $('btnSumMap').onclick = () => { const ml = mapsLink(curSum.endLoc); if (!ml) return toast('لم يُحدد الموقع لهذه الوردية', 'err'); window.open(ml, '_blank'); };
 $('btnSumWa').onclick = () => { window.open('https://wa.me/?text=' + encodeURIComponent(shareText()), '_blank'); };
 
 /* ---------- صورة الموقع مع بيانات مطبوعة عليها ---------- */
-let curPhoto = null;
-$('btnPhoto').onclick = () => $('fPhoto').click();
+/* ---------- تصوير الموقع داخل البرنامج (صورة أو فيديو) مع بيانات مطبوعة ---------- */
+let curPhoto = null, curVideo = null, curVideoExt = 'mp4';
+let camStream = null, camRAF = 0, camLoc = null, recorder = null, recChunks = [], recTimer = 0, recStart = 0;
+const Liso = t => '\u2066' + t + '\u2069';
+function stampLines(){
+  const now = new Date(), loc = camLoc;
+  return [
+    `${curSum.gate} · ${curSum.group} · الوردية ${curSum.shift}`,
+    `${curSum.counter}`,
+    `${Liso(fmtDate(now) + '  ' + fmtTime(now))}`,
+    loc && !loc.error ? `📍 ${Liso(loc.lat + ', ' + loc.lng)}   (الدقة ${Liso(String(loc.acc))} م)` : '📍 ' + locText(loc)
+  ];
+}
+function drawStamp(x, w, h){
+  const lines = stampLines();
+  const fs = Math.max(16, Math.round(w / 34)), lh = Math.round(fs * 1.45);
+  const bh = lines.length * lh + fs;
+  x.fillStyle = 'rgba(20,28,55,0.72)'; x.fillRect(0, h - bh, w, bh);
+  x.fillStyle = '#D4AF6A'; x.fillRect(0, h - bh, w, Math.max(3, fs / 6));
+  x.direction = 'rtl'; x.textAlign = 'right'; x.textBaseline = 'middle'; x.fillStyle = '#fff';
+  lines.forEach((t, i) => { x.font = `${i === 0 ? 'bold ' : ''}${fs}px Tahoma, "Segoe UI", "Noto Sans Arabic", Arial, sans-serif`; x.fillText(t, w - fs * 0.8, h - bh + fs * 0.6 + lh * (i + 0.5)); });
+}
+async function openCam(){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return $('fPhoto').click();   // بديل للأجهزة القديمة
+  busy('جارٍ تشغيل الكاميرا...');
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  } catch(e){ busy(); toast('تعذر تشغيل الكاميرا — اسمح للبرنامج باستخدامها', 'err'); return; }
+  camLoc = curSum.endLoc && !curSum.endLoc.error ? curSum.endLoc : null;
+  if (!camLoc) getLoc(15000).then(l => camLoc = l);
+  const v = $('camVideo'); v.srcObject = camStream; await v.play().catch(() => {});
+  await new Promise(r => { if (v.videoWidth) r(); else v.onloadedmetadata = () => r(); });
+  const cv = $('camCanvas'); const sc = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
+  cv.width = Math.round(v.videoWidth * sc); cv.height = Math.round(v.videoHeight * sc);
+  const x = cv.getContext('2d');
+  const loop = () => { x.drawImage(v, 0, 0, cv.width, cv.height); drawStamp(x, cv.width, cv.height); camRAF = requestAnimationFrame(loop); };
+  loop();
+  busy(); $('mCam').classList.remove('hidden');
+}
+function closeCam(){
+  if (recorder && recorder.state === 'recording') recorder.stop();
+  cancelAnimationFrame(camRAF); clearInterval(recTimer);
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null; $('mCam').classList.add('hidden'); $('recBadge').classList.add('hidden');
+  $('btnRec').classList.remove('on'); $('btnRec').textContent = '⏺ فيديو';
+}
+function showMedia(){
+  $('mediaSaveRow').classList.remove('hidden');
+  if (curPhoto){ $('photoPrev').src = URL.createObjectURL(curPhoto); $('photoPrev').classList.remove('hidden'); $('btnPhotoSave').classList.remove('hidden'); }
+  if (curVideo){ $('videoPrev').src = URL.createObjectURL(curVideo); $('videoPrev').classList.remove('hidden'); $('btnVideoSave').classList.remove('hidden'); }
+}
+$('btnCam').onclick = openCam;
+$('btnCamClose').onclick = closeCam;
+$('btnSnap').onclick = async () => {
+  curPhoto = await new Promise(r => $('camCanvas').toBlob(r, 'image/jpeg', 0.88));
+  closeCam(); showMedia(); toast('تم التقاط الصورة — اضغط "مشاركة" لإرسالها', 'ok');
+};
+$('btnRec').onclick = () => {
+  if (recorder && recorder.state === 'recording'){ recorder.stop(); return; }
+  if (!window.MediaRecorder) return toast('تسجيل الفيديو غير مدعوم على هذا الهاتف', 'err');
+  const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp8', 'video/webm'];
+  const type = types.find(t => MediaRecorder.isTypeSupported(t)) || '';
+  curVideoExt = type.startsWith('video/mp4') ? 'mp4' : 'webm';
+  recChunks = [];
+  try { recorder = new MediaRecorder($('camCanvas').captureStream(25), type ? { mimeType: type, videoBitsPerSecond: 2500000 } : undefined); }
+  catch(e){ return toast('تعذر بدء التسجيل', 'err'); }
+  recorder.ondataavailable = ev => { if (ev.data && ev.data.size) recChunks.push(ev.data); };
+  recorder.onstop = () => {
+    clearInterval(recTimer);
+    curVideo = new Blob(recChunks, { type: type || 'video/webm' });
+    closeCam(); showMedia(); toast('تم تسجيل الفيديو — اضغط "مشاركة" لإرساله', 'ok');
+  };
+  recorder.start(1000); recStart = Date.now();
+  $('btnRec').classList.add('on'); $('btnRec').textContent = '⏹ إيقاف'; $('recBadge').classList.remove('hidden'); $('recSec').textContent = '0';
+  recTimer = setInterval(() => { const sec = Math.floor((Date.now() - recStart) / 1000); $('recSec').textContent = sec; if (sec >= 20) recorder.stop(); }, 250);
+};
+// بديل: إذا لم تتوفر الكاميرا داخل البرنامج تُستخدم كاميرا الهاتف لالتقاط صورة
 $('fPhoto').onchange = async (e) => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   busy('جارٍ تجهيز الصورة...');
   try {
-    let bmp;
-    try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch(_) { bmp = await createImageBitmap(file); }
+    let bmp; try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch(_) { bmp = await createImageBitmap(file); }
     const sc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-    const w = Math.round(bmp.width * sc), h = Math.round(bmp.height * sc);
-    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-    const x = cv.getContext('2d'); x.drawImage(bmp, 0, 0, w, h);
-    const fs = Math.max(18, Math.round(w / 34)), lh = Math.round(fs * 1.45);
-    const now = new Date();
-    const loc = curSum.endLoc && !curSum.endLoc.error ? curSum.endLoc : await getLoc(15000);
-    const L = t => '\u2066' + t + '\u2069';
-    const lines = [
-      `${curSum.gate} · ${curSum.group} · الوردية ${curSum.shift}`,
-      `${curSum.counter}`,
-      `${L(fmtDate(now) + '  ' + fmtTime(now))}`,
-      loc && !loc.error ? `📍 ${L(loc.lat + ', ' + loc.lng)}   (الدقة ${L(String(loc.acc))} م)` : '📍 ' + locText(loc)
-    ];
-    const bh = lines.length * lh + fs;
-    x.fillStyle = 'rgba(20,28,55,0.72)'; x.fillRect(0, h - bh, w, bh);
-    x.fillStyle = '#D4AF6A'; x.fillRect(0, h - bh, w, Math.max(3, fs / 6));
-    x.direction = 'rtl'; x.textAlign = 'right'; x.textBaseline = 'middle'; x.fillStyle = '#fff';
-    lines.forEach((t, i) => { x.font = `${i === 0 ? 'bold ' : ''}${fs}px Tahoma, "Segoe UI", "Noto Sans Arabic", Arial, sans-serif`; x.fillText(t, w - fs * 0.8, h - bh + fs * 0.6 + lh * (i + 0.5)); });
-    curPhoto = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.88));
-    $('photoPrev').src = URL.createObjectURL(curPhoto); $('photoPrev').classList.remove('hidden'); $('btnPhotoSave').classList.remove('hidden');
-    toast('تم تجهيز الصورة — اضغط "مشاركة" لإرسالها مع الملخص', 'ok');
+    const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc);
+    const x = cv.getContext('2d'); x.drawImage(bmp, 0, 0, cv.width, cv.height);
+    camLoc = curSum.endLoc && !curSum.endLoc.error ? curSum.endLoc : await getLoc(15000);
+    drawStamp(x, cv.width, cv.height);
+    curPhoto = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.88)); showMedia();
   } catch(err){ toast('تعذر تجهيز الصورة', 'err'); }
   busy();
 };
-$('btnPhotoSave').onclick = () => { if (curPhoto) download(curPhoto, sumFileName('jpg').replace('ملخص_', 'صورة_الموقع_')); };
-$('btnSumClose').onclick = () => $('mSummary').classList.add('hidden');
+const mediaName = ext => sumFileName(ext).replace('ملخص_', 'موقع_الحصر_');
+$('btnPhotoSave').onclick = () => { if (curPhoto) download(curPhoto, mediaName('jpg')); };
+$('btnVideoSave').onclick = () => { if (curVideo) download(curVideo, mediaName(curVideoExt)); };
+$('btnSumClose').onclick = () => { $('mSummary').classList.add('hidden'); LS.del('hasr_sumopen'); };
 function renderSumList(){
   const list = LS.get('hasr_summaries', []);
   $('sumList').innerHTML = list.length ? '' : 'لا توجد ملخصات بعد';
@@ -873,6 +965,8 @@ function tick(){
   try { await DB.open(); } catch(e){ alert('تعذر فتح التخزين على الهاتف. استخدم متصفح Chrome المحدّث.'); return; }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if (session) await showCount(); else showSetup();
+  const openId = LS.get('hasr_sumopen');
+  if (openId){ const s0 = LS.get('hasr_summaries', []).find(x => x.id === openId); if (s0) showSummary(s0); else LS.del('hasr_sumopen'); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (autoSync()) setTimeout(() => syncNow(false), 3000);
 })();
