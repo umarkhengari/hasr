@@ -69,6 +69,10 @@ textarea{width:100%;padding:12px;border:2px solid #d6dbe6;border-radius:10px;fon
 .notesbar .nl{flex:1;line-height:1.6}
 .row2{display:flex;gap:8px;margin-top:8px}.row2 button{flex:1}
 .opt small{display:block;font-size:12px;font-weight:600;opacity:.8;direction:ltr}
+.locnote{background:#fdecea;border:1px solid #e6a49c;color:#7b1f16;border-radius:12px;padding:10px 12px;margin-top:12px;font-size:14px;line-height:1.7}
+#busy{position:fixed;inset:0;background:rgba(10,15,30,.6);z-index:40;display:flex;align-items:center;justify-content:center}
+#busy div{background:#fff;border-radius:14px;padding:18px 22px;font-weight:700;color:var(--navy);max-width:80%;text-align:center;line-height:1.7}
+#photoPrev{width:100%;border-radius:10px;margin-top:10px;border:1px solid #e2e6ee}
 .req{color:var(--red);font-size:12px;font-weight:700}
 .fieldmsg{color:var(--red);font-size:13px;min-height:18px;margin-top:4px}
 .legend{background:#fff8e8;border:1px solid var(--gold);border-radius:12px;padding:10px 12px;margin-top:12px;font-size:13px;line-height:1.8}
@@ -148,6 +152,7 @@ footer .end{border-color:var(--red);color:var(--red)}
       <label class="f" for="iNotes">ملاحظات <span class="req">* إلزامية</span></label>
       <textarea id="iNotes" rows="2" placeholder="من متى إلى متى الحصر، مثال: الحصر من الساعة 06:00 إلى 14:00"></textarea>
       <div class="fieldmsg" id="mNotes"></div>
+      <div class="locnote">📍 <b>تنبيه مهم:</b> يجب <b>إنهاء الوردية وأنت في موقع الحصر</b>، لأن التطبيق يحفظ موقعك عند الإنهاء ويرسله مع ملخص الوردية وإلى ملف المتابعة. اسمح للتطبيق بالوصول إلى الموقع عندما يطلب ذلك.</div>
       <div class="legend" id="legendSetup"></div>
       <div class="timebox">
         <div class="note">وقت وتاريخ الهاتف الحالي</div>
@@ -234,10 +239,23 @@ footer .end{border-color:var(--red);color:var(--red)}
       <button class="secondary" id="btnSumPdf">حفظ PDF</button>
       <button class="secondary" id="btnSumShare">مشاركة (واتساب...)</button>
     </div>
+    <div class="row">
+      <button class="secondary" id="btnSumMap">📍 فتح الموقع على الخريطة</button>
+      <button class="secondary" id="btnSumWa">إرسال رابط الموقع عبر واتساب</button>
+    </div>
+    <h3 style="margin-top:16px">صورة موقع الحصر</h3>
+    <p class="note">التقط صورة لمكانك الآن، ويُطبع عليها اسمك والبوابة والوقت والإحداثيات. ثم أرسلها مع الملخص بزر "مشاركة".</p>
+    <div class="row">
+      <button class="secondary" id="btnPhoto">📷 تصوير الموقع</button>
+      <button class="secondary hidden" id="btnPhotoSave">حفظ الصورة</button>
+      <input type="file" id="fPhoto" accept="image/*" capture="environment" class="hidden">
+    </div>
+    <img id="photoPrev" class="hidden" alt="صورة الموقع">
     <div class="row"><button class="primary" id="btnSumClose" style="margin-top:6px">إغلاق</button></div>
   </div>
 </div>
 
+<div id="busy" class="hidden"><div id="busyTxt"></div></div>
 <div id="toast"></div>
 
 <script src="config.js"></script>
@@ -350,6 +368,7 @@ $('btnStart').onclick = async () => {
   $('cTime').checked = false;
   await showCount();
   toast('بدأ الحصر — بالتوفيق', 'ok');
+  getLoc(15000).then(l => { if (session){ session.startLoc = l; LS.set('hasr_session', session); } });
 };
 
 /* ===================== شاشة العد ===================== */
@@ -426,15 +445,61 @@ $('btnUndo').onclick = async () => {
   toast('تم إلغاء آخر تسجيل');
 };
 $('btnUpload').onclick = () => syncNow(true);
+
+/* ===================== الموقع الجغرافي ===================== */
+function busy(t){ if (t){ $('busyTxt').textContent = t; $('busy').classList.remove('hidden'); } else $('busy').classList.add('hidden'); }
+function getLoc(timeout){
+  return new Promise(res => {
+    if (!('geolocation' in navigator)) return res({ error: 'الجهاز لا يدعم تحديد الموقع' });
+    navigator.geolocation.getCurrentPosition(
+      p => res({ lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6), acc: Math.round(p.coords.accuracy), ts: new Date(p.timestamp).toISOString() }),
+      e => res({ error: e.code === 1 ? 'رُفض إذن الوصول إلى الموقع' : e.code === 3 ? 'انتهت مهلة تحديد الموقع' : 'تعذر تحديد الموقع' }),
+      { enableHighAccuracy: true, timeout: timeout || 20000, maximumAge: 0 });
+  });
+}
+const mapsLink = l => l && !l.error ? `https://maps.google.com/?q=${l.lat},${l.lng}` : '';
+const locText = l => l && !l.error ? `${l.lat}, ${l.lng} (الدقة ${l.acc} م)` : (l && l.error) || 'غير محدد';
+
+/* ===================== سجل الورديات (يُرفع إلى ورقة "الورديات") ===================== */
+function queueSession(sum){
+  const q = LS.get('hasr_sessq', []);
+  q.push({ sid: sum.id, gate: sum.gate, group: sum.group, shift: sum.shift, counter: sum.counter, notes: sum.notes,
+    start: sum.start, end: sum.end, totalIn: sum.totalIn, totalOut: sum.totalOut,
+    byType: sum.rows.map(r => r.name + ': ' + (r.in + r.out)).join(' | '), cancelled: sum.cancelled, device: sum.device,
+    startLoc: sum.startLoc || null, endLoc: sum.endLoc || null });
+  LS.set('hasr_sessq', q);
+}
+async function syncSessions(){
+  const q = LS.get('hasr_sessq', []);
+  if (!q.length || !navigator.onLine || !scriptUrl()) return;
+  try {
+    const r = await fetch(scriptUrl(), { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ key: CONFIG.API_KEY, device: DEVICE, clientTime: new Date().toISOString(), records: [], sessions: q }) });
+    const d = await r.json();
+    if (d.ok){ const acc = new Set(d.acceptedSessions || []); LS.set('hasr_sessq', LS.get('hasr_sessq', []).filter(x => !acc.has(x.sid))); }
+  } catch(e){}
+}
 $('btnEnd').onclick = async () => {
-  if (!confirm('إنهاء الحصر؟ سيتم محاولة رفع البيانات الآن.')) return;
+  if (!confirm('إنهاء الحصر؟\nسيتم حفظ موقعك الحالي ورفع البيانات.\nتأكد أنك في موقع الحصر.')) return;
+  busy('جارٍ تحديد موقعك...\nقف في مكان مكشوف إن أمكن');
+  let endLoc = await getLoc(25000);
+  if (endLoc.error){
+    busy();
+    if (confirm(`${endLoc.error}.\n\nتأكد من تشغيل الموقع (GPS) والسماح للتطبيق به.\nهل تريد إعادة المحاولة؟ (إلغاء = إنهاء الوردية بدون موقع)`)){
+      busy('جارٍ تحديد موقعك...'); endLoc = await getLoc(25000);
+    }
+  }
+  busy('جارٍ رفع البيانات...');
+  session.endLoc = endLoc;
   await syncNow(false);
+  busy();
   const pend = (await DB.byIndex('synced', 0)).length;
   if (pend > 0){
     bgSync();
     if (confirm(`تعذر رفع ${pend} سجل (لا يوجد اتصال).\nالبيانات محفوظة على الهاتف وسترفع لاحقاً.\n\nهل تريد تصدير ملف احتياطي الآن لإرساله للمنسق؟`)) await exportCsv(true);
   } else toast('تم رفع جميع البيانات ✔', 'ok');
   const sum = buildSummary(pend);
+  queueSession(sum); syncSessions();
   session = null; LS.del('hasr_session'); sessRecs = [];
   releaseWake();
   showSetup();
@@ -457,6 +522,7 @@ async function syncNow(manual){
   const url = scriptUrl();
   if (!url){ if (manual) toast('لم يُضبط رابط الربط — افتح ⚙ الإعدادات', 'err'); return; }
   if (!navigator.onLine){ if (manual) toast('لا يوجد إنترنت — البيانات محفوظة على الهاتف', 'err'); return; }
+  await syncSessions();
   const pending = await DB.byIndex('synced', 0);
   if (!pending.length){ if (manual) toast('لا توجد بيانات جديدة للرفع', 'ok'); return; }
   syncing = true; $('btnUpload').disabled = true;
@@ -597,7 +663,8 @@ function buildSummary(pending){
     counter: session.counter, notes: session.notes || '—', device: DEVICE,
     start: session.start, firstRec: first, end: new Date().toISOString(),
     rows, totalIn: rows.reduce((a, r) => a + r.in, 0), totalOut: rows.reduce((a, r) => a + r.out, 0),
-    cancelled: sessRecs.filter(r => r.status !== 'سليم').length, pending
+    cancelled: sessRecs.filter(r => r.status !== 'سليم').length, pending,
+    startLoc: session.startLoc || null, endLoc: session.endLoc || null
   };
   const list = LS.get('hasr_summaries', []); list.unshift(sum); LS.set('hasr_summaries', list.slice(0, 10));
   return sum;
@@ -606,7 +673,7 @@ let curSum = null;
 function drawSummary(sum){
   const cv = $('sumCanvas'), W = 1080, P = 60;
   const lines = wrapNotes(sum.notes);
-  const H = 1180 + lines.length * 46;
+  const H = 1330 + lines.length * 46;
   cv.width = W; cv.height = H;
   const x = cv.getContext('2d');
   x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
@@ -627,11 +694,12 @@ function drawSummary(sum){
     ['اسم العدّاد', sum.counter], ['التاريخ', L(fmtDate(d1))],
     ['وقت الحصر', 'من ' + L(fmtTime(d1).slice(0, 5)) + ' إلى ' + L(fmtTime(d2).slice(0, 5)) + '   (المدة ' + L(pad(Math.floor(mins / 60)) + ':' + pad(mins % 60)) + ')']
   ];
+  info.push(['موقع الإنهاء', sum.endLoc && !sum.endLoc.error ? L(sum.endLoc.lat + ', ' + sum.endLoc.lng) + '   (الدقة ' + L(String(sum.endLoc.acc)) + ' م)' : '⚠ ' + locText(sum.endLoc)]);
   let y = 240;
   info.forEach(([k, v], i) => {
     if (i % 2 === 0) { x.fillStyle = '#f2f4f8'; x.fillRect(P, y - 32, W - 2 * P, 64); }
     x.fillStyle = '#6b7486'; x.font = F('bold', 30); x.textAlign = 'right'; x.fillText(k, W - P - 20, y);
-    x.fillStyle = '#1b2333'; x.font = F('bold', 32); x.fillText(String(v), W - P - 260, y);
+    x.fillStyle = (k === 'موقع الإنهاء' && !(sum.endLoc && !sum.endLoc.error)) ? '#c0392b' : '#1b2333'; x.font = F('bold', 32); x.fillText(String(v), W - P - 260, y);
     y += 64;
   });
   // الجدول
@@ -656,6 +724,12 @@ function drawSummary(sum){
   x.fillText(String(sum.totalIn), cols[1] - 80, y); x.fillText(String(sum.totalOut), cols[2] - 80, y);
   x.font = F('bold', 40); x.fillText(String(sum.totalIn + sum.totalOut), cols[3] - 90, y);
   y += 100;
+  // رابط الموقع
+  const ml = mapsLink(sum.endLoc);
+  x.textAlign = 'right'; x.fillStyle = '#253765'; x.font = F('bold', 28); x.fillText('رابط الموقع:', W - P, y);
+  x.fillStyle = ml ? '#0088CE' : '#c0392b'; x.font = F('normal', 26);
+  x.fillText(ml ? L(ml.replace('https://', '')) : 'غير متوفر', W - P - 190, y);
+  y += 70;
   // الملاحظات والحالة
   x.textAlign = 'right'; x.fillStyle = '#253765'; x.font = F('bold', 30); x.fillText('الملاحظات:', W - P, y); y += 48;
   x.fillStyle = '#1b2333'; x.font = F('normal', 30);
@@ -674,7 +748,7 @@ function wrapNotes(t){
   if (line) out.push(line);
   return out.slice(0, 6);
 }
-function showSummary(sum){ curSum = sum; drawSummary(sum); $('mSummary').classList.remove('hidden'); }
+function showSummary(sum){ curSum = sum; curPhoto = null; $('photoPrev').classList.add('hidden'); $('btnPhotoSave').classList.add('hidden'); drawSummary(sum); $('mSummary').classList.remove('hidden'); }
 function sumFileName(ext){ const d = new Date(curSum.end); return `ملخص_${curSum.gate.replace('البوابة ', '')}_${fmtDate(d)}_${pad(d.getHours())}${pad(d.getMinutes())}.${ext}`; }
 const canvasJpeg = () => new Promise(res => $('sumCanvas').toBlob(b => res(b), 'image/jpeg', 0.92));
 async function makePdf(){
@@ -700,12 +774,55 @@ async function makePdf(){
 function download(blob, name){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 $('btnSumJpg').onclick = async () => { download(await canvasJpeg(), sumFileName('jpg')); toast('تم حفظ الصورة', 'ok'); };
 $('btnSumPdf').onclick = async () => { download(await makePdf(), sumFileName('pdf')); toast('تم حفظ ملف PDF', 'ok'); };
+function shareText(){
+  const ml = mapsLink(curSum.endLoc);
+  return `ملخص وردية الحصر\n${curSum.gate} · ${curSum.group} · الوردية ${curSum.shift}\nالعدّاد: ${curSum.counter}\nالإجمالي: ${curSum.totalIn + curSum.totalOut} (داخل ${curSum.totalIn} / خارج ${curSum.totalOut})\nموقع الإنهاء: ${ml || locText(curSum.endLoc)}`;
+}
 $('btnSumShare').onclick = async () => {
-  const f = new File([await canvasJpeg()], sumFileName('jpg'), { type: 'image/jpeg' });
-  if (navigator.canShare && navigator.canShare({ files: [f] })) {
-    try { await navigator.share({ files: [f], title: 'ملخص الوردية', text: `ملخص وردية ${curSum.gate} – ${curSum.counter}` }); } catch(e){}
-  } else { download(f, f.name); toast('المشاركة غير مدعومة — تم حفظ الصورة', 'ok'); }
+  const files = [new File([await canvasJpeg()], sumFileName('jpg'), { type: 'image/jpeg' })];
+  if (curPhoto) files.push(new File([curPhoto], sumFileName('jpg').replace('ملخص_', 'صورة_الموقع_'), { type: 'image/jpeg' }));
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files, title: 'ملخص الوردية', text: shareText() }); } catch(e){}
+  } else { files.forEach(f => download(f, f.name)); toast('المشاركة غير مدعومة — تم حفظ الملفات', 'ok'); }
 };
+$('btnSumMap').onclick = () => { const ml = mapsLink(curSum.endLoc); if (!ml) return toast('لم يُحدد الموقع لهذه الوردية', 'err'); window.open(ml, '_blank'); };
+$('btnSumWa').onclick = () => { window.open('https://wa.me/?text=' + encodeURIComponent(shareText()), '_blank'); };
+
+/* ---------- صورة الموقع مع بيانات مطبوعة عليها ---------- */
+let curPhoto = null;
+$('btnPhoto').onclick = () => $('fPhoto').click();
+$('fPhoto').onchange = async (e) => {
+  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+  busy('جارٍ تجهيز الصورة...');
+  try {
+    let bmp;
+    try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch(_) { bmp = await createImageBitmap(file); }
+    const sc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const w = Math.round(bmp.width * sc), h = Math.round(bmp.height * sc);
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const x = cv.getContext('2d'); x.drawImage(bmp, 0, 0, w, h);
+    const fs = Math.max(18, Math.round(w / 34)), lh = Math.round(fs * 1.45);
+    const now = new Date();
+    const loc = curSum.endLoc && !curSum.endLoc.error ? curSum.endLoc : await getLoc(15000);
+    const L = t => '\u2066' + t + '\u2069';
+    const lines = [
+      `${curSum.gate} · ${curSum.group} · الوردية ${curSum.shift}`,
+      `${curSum.counter}`,
+      `${L(fmtDate(now) + '  ' + fmtTime(now))}`,
+      loc && !loc.error ? `📍 ${L(loc.lat + ', ' + loc.lng)}   (الدقة ${L(String(loc.acc))} م)` : '📍 ' + locText(loc)
+    ];
+    const bh = lines.length * lh + fs;
+    x.fillStyle = 'rgba(20,28,55,0.72)'; x.fillRect(0, h - bh, w, bh);
+    x.fillStyle = '#D4AF6A'; x.fillRect(0, h - bh, w, Math.max(3, fs / 6));
+    x.direction = 'rtl'; x.textAlign = 'right'; x.textBaseline = 'middle'; x.fillStyle = '#fff';
+    lines.forEach((t, i) => { x.font = `${i === 0 ? 'bold ' : ''}${fs}px Tahoma, "Segoe UI", "Noto Sans Arabic", Arial, sans-serif`; x.fillText(t, w - fs * 0.8, h - bh + fs * 0.6 + lh * (i + 0.5)); });
+    curPhoto = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.88));
+    $('photoPrev').src = URL.createObjectURL(curPhoto); $('photoPrev').classList.remove('hidden'); $('btnPhotoSave').classList.remove('hidden');
+    toast('تم تجهيز الصورة — اضغط "مشاركة" لإرسالها مع الملخص', 'ok');
+  } catch(err){ toast('تعذر تجهيز الصورة', 'err'); }
+  busy();
+};
+$('btnPhotoSave').onclick = () => { if (curPhoto) download(curPhoto, sumFileName('jpg').replace('ملخص_', 'صورة_الموقع_')); };
 $('btnSumClose').onclick = () => $('mSummary').classList.add('hidden');
 function renderSumList(){
   const list = LS.get('hasr_summaries', []);
