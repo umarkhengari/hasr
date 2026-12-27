@@ -213,6 +213,7 @@ footer .end{border-color:var(--red);color:var(--red)}
     <div class="kv"><span>سجلات بانتظار الرفع</span><b id="sPend">0</b></div>
     <div class="kv"><span>إجمالي السجلات على الجهاز</span><b id="sAll">0</b></div>
     <div class="kv"><span>آخر رفع ناجح</span><b id="sLast">—</b></div>
+    <div class="kv"><span>آخر خطأ مشاركة</span><b id="sShareErr" style="direction:ltr;font-size:12px">—</b></div>
     <label class="f" for="iUrl">رابط الربط مع Google Sheets</label>
     <input type="url" id="iUrl" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec">
     <label class="chk"><input type="checkbox" id="cAuto"> رفع تلقائي عند توفر الإنترنت</label>
@@ -639,6 +640,7 @@ $('fImport').onchange = async (e) => {
 /* ===================== الإعدادات ===================== */
 async function refreshSettings(){
   renderSumList();
+  $('sShareErr').textContent = lastShareErr || '—';
   $('sDev').textContent = DEVICE;
   $('sAll').textContent = await DB.count();
   const l = LS.get('hasr_last'); $('sLast').textContent = l ? fmtDate(new Date(l)) + ' ' + fmtTime(new Date(l)) : '—';
@@ -814,41 +816,36 @@ function shareText(){
   return `ملخص وردية الحصر\n${curSum.gate} · ${curSum.group} · الوردية ${curSum.shift}\nالعدّاد: ${curSum.counter}\nالإجمالي: ${curSum.totalIn + curSum.totalOut} (داخل ${curSum.totalIn} / خارج ${curSum.totalOut})\nموقع الإنهاء: ${ml || locText(curSum.endLoc)}`;
 }
 // المشاركة تُستدعى فوراً عند الضغط (دون انتظار) لأن المتصفح يرفضها إذا تأخرت عن ضغطة المستخدم
-function tryShare(data){
-  if (!navigator.share) return Promise.reject(Object.assign(new Error('unsupported'), { name: 'Unsupported' }));
-  if (data.files && navigator.canShare && !navigator.canShare({ files: data.files })) return Promise.reject(Object.assign(new Error('files'), { name: 'FilesNotSupported' }));
-  return navigator.share(data);
-}
-function shareFallback(err, files){
+function canShareFiles(files){ try { return !!(navigator.canShare && navigator.canShare({ files })); } catch(e){ return false; } }
+let lastShareErr = '';
+function shareFailed(err, files){
   if (err && err.name === 'AbortError') return;                       // المستخدم أغلق نافذة المشاركة بنفسه
+  lastShareErr = (err && (err.name + ': ' + err.message)) || 'غير معروف';
   files.forEach(f => download(f, f.name));
-  toast('تعذرت المشاركة المباشرة (' + (err && err.name || 'خطأ') + ') — حُفظت الملفات في الهاتف، وسيُفتح واتساب لإرسال النص والرابط', 'err');
-  setTimeout(() => window.open('https://wa.me/?text=' + encodeURIComponent(shareText()), '_blank'), 1200);
+  toast('تعذر الإرسال المباشر (' + ((err && err.name) || 'خطأ') + ') — حُفظت الملفات في الهاتف، أرسلها من المعرض عبر واتساب', 'err');
 }
+// المشاركة تُستدعى مرة واحدة فوراً عند الضغط: نختار مسبقاً أكبر مجموعة ملفات يقبلها الهاتف
 $('btnSumShare').onclick = () => {
   if (!sumBlob) return toast('لحظة... جارٍ تجهيز الملخص، أعد الضغط', 'err');
-  const files = [new File([sumBlob], sumFileName('jpg'), { type: 'image/jpeg' })];
-  if (curPhoto) files.push(new File([curPhoto], mediaName('jpg'), { type: 'image/jpeg' }));
-  if (curVideo) files.push(new File([curVideo], mediaName(curVideoExt), { type: curVideoExt === 'mp4' ? 'video/mp4' : 'video/webm' }));
-  // المحاولة الأولى: الملخص + الصورة + الفيديو معاً في رسالة واحدة
-  tryShare({ files, text: shareText() })
-    .catch(err => {
-      if (err.name === 'AbortError') return;
-      const imgs = files.filter(f => f.type.startsWith('image'));
-      if (imgs.length < files.length){
-        // الهاتف رفض الخليط: نرسل الصور، والفيديو يُرسل بزره الخاص
-        return tryShare({ files: imgs, text: shareText() })
-          .then(() => toast('هاتفك لا يرسل الصور والفيديو معاً — أُرسلت الصور، أرسل الفيديو بزر "مشاركة الفيديو"', 'err'))
-          .catch(e2 => shareFallback(e2, files));
-      }
-      if (files.length > 1) return tryShare({ files: [files[0]], text: shareText() }).catch(e2 => shareFallback(e2, files));
-      shareFallback(err, files);
-    });
+  const sumF = new File([sumBlob], sumFileName('jpg'), { type: 'image/jpeg' });
+  const photoF = curPhoto ? new File([curPhoto], mediaName('jpg'), { type: 'image/jpeg' }) : null;
+  const videoF = curVideo ? new File([curVideo], mediaName(curVideoExt), { type: curVideoExt === 'mp4' ? 'video/mp4' : 'video/webm' }) : null;
+  const all = [sumF, photoF, videoF].filter(Boolean), imgs = [sumF, photoF].filter(Boolean);
+  if (!navigator.share) return shareFailed({ name: 'NoShare', message: 'المتصفح لا يدعم المشاركة' }, all);
+  let files = null, note = '';
+  if (canShareFiles(all)) files = all;
+  else if (canShareFiles(imgs)) { files = imgs; if (videoF) note = 'هاتفك لا يرسل الفيديو مع الصور — أرسل الفيديو بزر "مشاركة الفيديو وحده"'; }
+  else if (canShareFiles([sumF])) { files = [sumF]; note = 'هاتفك يقبل إرسال ملف واحد فقط — أرسل الصورة والفيديو بأزرار الحفظ'; }
+  if (!files) return shareFailed({ name: 'FilesNotSupported', message: 'الهاتف لا يقبل مشاركة الملفات من المتصفح' }, all);
+  navigator.share({ files, text: shareText() })
+    .then(() => { if (note) toast(note, 'err'); })
+    .catch(err => shareFailed(err, files));
 };
 $('btnVideoShare').onclick = () => {
   if (!curVideo) return;
   const f = new File([curVideo], mediaName(curVideoExt), { type: curVideoExt === 'mp4' ? 'video/mp4' : 'video/webm' });
-  tryShare({ files: [f], text: shareText() }).catch(err => shareFallback(err, [f]));
+  if (!navigator.share || !canShareFiles([f])) return shareFailed({ name: 'VideoNotSupported', message: 'الهاتف لا يقبل مشاركة هذا الفيديو' }, [f]);
+  navigator.share({ files: [f] }).catch(err => shareFailed(err, [f]));
 };
 $('btnSumMap').onclick = () => { const ml = mapsLink(curSum.endLoc); if (!ml) return toast('لم يُحدد الموقع لهذه الوردية', 'err'); window.open(ml, '_blank'); };
 $('btnSumWa').onclick = () => { window.open('https://wa.me/?text=' + encodeURIComponent(shareText()), '_blank'); };
