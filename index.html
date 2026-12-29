@@ -123,6 +123,18 @@ footer .end{border-color:var(--red);color:var(--red)}
 #toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#1b2333;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90%;text-align:center}
 #toast.show{opacity:1}
 #toast.err{background:var(--red)}#toast.ok{background:var(--grn)}
+.zonebar{display:flex;justify-content:space-between;align-items:center;gap:8px;border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:13px;font-weight:700;background:#e8f5ec;color:#145c2b;border:1px solid #a9d8b8}
+.zonebar.chk{background:#fff8e8;color:#7a5a12;border-color:var(--gold)}
+.zonebar.bad{background:#fdecea;color:#7b1f16;border-color:#e6a49c}
+#zLock{position:fixed;inset:0;z-index:15;background:rgba(120,20,12,.96);color:#fff;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center}
+#zLock .box{max-width:460px;line-height:1.8}
+#zLock .ic{font-size:56px}
+#zLock h2{margin:6px 0 10px;font-size:23px}
+#zLock p{margin:6px 0;font-size:16px}
+#zLock .det{background:rgba(0,0,0,.25);border-radius:12px;padding:10px;margin:12px 0;font-size:14px}
+#zLock button{width:100%;padding:15px;border-radius:12px;font-size:17px;font-weight:800;font-family:inherit;margin-top:10px;border:0}
+#zLock .re{background:#fff;color:#7b1f16}
+#zLock .en{background:transparent;color:#fff;border:2px solid rgba(255,255,255,.6)!important}
 </style>
 </head>
 <body>
@@ -161,7 +173,7 @@ footer .end{border-color:var(--red);color:var(--red)}
       <label class="f" for="iNotes">ملاحظات <span class="req">* إلزامية</span></label>
       <textarea id="iNotes" rows="2" placeholder="من متى إلى متى الحصر، مثال: الحصر من الساعة 06:00 إلى 14:00"></textarea>
       <div class="fieldmsg" id="mNotes"></div>
-      <div class="locnote">📍 <b>تنبيه مهم:</b> يجب <b>إنهاء الوردية وأنت في موقع الحصر</b>، لأن التطبيق يحفظ موقعك عند الإنهاء ويرسله مع ملخص الوردية وإلى ملف المتابعة. اسمح للتطبيق بالوصول إلى الموقع عندما يطلب ذلك.</div>
+      <div class="locnote">📍 <b>تنبيه مهم:</b> التطبيق يتحقق من موقعك <b>عند البدء وكل 5 دقائق</b>. إذا ابتعدت أكثر من <b>1 كم</b> عن طريق البوابة، أو أطفأت الموقع (GPS)، <b>يتوقف العدّ ويُرسل إنذار فوري للمتابع</b>. ويجب أيضاً <b>إنهاء الوردية وأنت في موقع الحصر</b>. اسمح للتطبيق بالوصول إلى الموقع دائماً.</div>
       <div class="legend" id="legendSetup"></div>
       <div class="timebox">
         <div class="note">وقت وتاريخ الهاتف الحالي</div>
@@ -181,6 +193,7 @@ footer .end{border-color:var(--red);color:var(--red)}
       <div class="tbox"><div class="n" id="tTotal">0</div><div class="l">الإجمالي</div></div>
       <div class="tbox"><div class="n" id="tOut">0</div><div class="l">الخارج</div></div>
     </div>
+    <div class="zonebar chk" id="zBar"><span id="zTxt">📍 جارٍ التحقق من موقعك...</span><span id="zTime" style="direction:ltr"></span></div>
     <div class="lastbar"><span>آخر تسجيل: <b id="lastTxt">—</b></span><span id="lastTime" style="direction:ltr"></span></div>
     <div id="grid"></div>
     <div class="legend" id="legendCount"></div>
@@ -281,6 +294,17 @@ footer .end{border-color:var(--red);color:var(--red)}
     <button id="btnCamClose">✕ إغلاق</button>
     <button id="btnSnap" class="snap">📷 صورة</button>
     <button id="btnRec" class="rec">⏺ فيديو</button>
+  </div>
+</div>
+<div id="zLock" class="hidden">
+  <div class="box">
+    <div class="ic">⛔</div>
+    <h2 id="zlTitle">أنت خارج نطاق موقع الحصر</h2>
+    <p id="zlMsg">يجب أن تكون في موقع الحصر لمتابعة العدّ.</p>
+    <div class="det" id="zlDet"></div>
+    <p style="font-size:14px">تم إرسال إنذار إلى المتابع. عند عودتك إلى الموقع اضغط «إعادة التحقق» ليعود العدّ.</p>
+    <button class="re" id="zlRetry">📍 إعادة التحقق الآن</button>
+    <button class="en" id="zlEnd">إنهاء الوردية</button>
   </div>
 </div>
 <div id="busy" class="hidden"><div id="busyTxt"></div></div>
@@ -389,14 +413,25 @@ $('cTime').addEventListener('change', validateSetup);
 $('iNotes').addEventListener('input', validateSetup);
 $('btnStart').onclick = async () => {
   if ($('btnStart').disabled) return;
+  busy('جارٍ التحقق من وجودك في موقع الحصر...');
+  const l0 = await getLoc(20000), st0 = evalLoc(pick.gate, l0);
+  busy();
+  if (st0.state !== 'in'){
+    const cname = nameParts($('iCounter').value).join(' ');
+    pushAlarm({ type: 'محاولة بدء خارج النطاق', sid: '', gate: pick.gate, group: pick.group, shift: pick.shift, counter: cname }, l0, st0);
+    syncAlarms();
+    return alert(st0.state === 'out'
+      ? `لا يمكن بدء الحصر.\n\nأنت خارج نطاق ${pick.gate}، وتبعد عن الطريق نحو ${kmTxt(st0.d)}.\nالمسموح: حتى 1 كم من طريق البوابة.\n\nتوجّه إلى موقع الحصر ثم حاول مجدداً.`
+      : `لا يمكن بدء الحصر بدون تحديد الموقع.\n\n${l0.error || 'تعذر تحديد الموقع'}.\nشغّل الموقع (GPS) واسمح للتطبيق باستخدامه، ثم حاول مجدداً.`);
+  }
   session = { sid: uuid(), gate: pick.gate, group: pick.group, shift: pick.shift, counter: nameParts($('iCounter').value).join(' '), notes: $('iNotes').value.trim(), start: new Date().toISOString() };
   $('iNotes').value = ''; pick.shiftManual = false; LS.set('hasr_pick', pick);
   LS.set('hasr_session', session);
   sessRecs = [];
   $('cTime').checked = false;
+  session.startLoc = l0; applyZone(st0, l0, true);
   await showCount();
   toast('بدأ الحصر — بالتوفيق', 'ok');
-  getLoc(15000).then(l => { if (session){ session.startLoc = l; LS.set('hasr_session', session); } });
 };
 
 /* ===================== شاشة العد ===================== */
@@ -424,6 +459,8 @@ function buildGrid(){
 }
 async function addRecord(cat, dir, btn){
   if (!session) return;
+  if (!session.zone || session.zone.state !== 'in'){ showLock(); zoneCheck(); return; }
+  if (Date.now() - zoneLast() > (CONFIG.ZONE_CHECK_SECONDS + 60) * 1000) zoneCheck();
   const now = new Date();
   const rec = {
     id: uuid(), sid: session.sid, ts: now.toISOString(),
@@ -488,6 +525,120 @@ function getLoc(timeout){
 const mapsLink = l => l && !l.error ? `https://maps.google.com/?q=${l.lat},${l.lng}` : '';
 const locText = l => l && !l.error ? `${l.lat}, ${l.lng} (الدقة ${l.acc} م)` : (l && l.error) || 'غير محدد';
 
+/* ===================== نطاق موقع الحصر (Geofence) ===================== */
+// المسافة (م) من نقطة إلى أقرب جزء من مسار طريق البوابة
+function distToRoute(gate, lat, lng){
+  const r = (CONFIG.ZONES || {})[gate]; if (!r || r.length < 2) return null;
+  const k = 111320, cl = Math.cos(lat * Math.PI / 180); let best = Infinity;
+  for (let i = 0; i < r.length - 1; i++){
+    const ax = (r[i][0] - lng) * k * cl, ay = (r[i][1] - lat) * k, bx = (r[i+1][0] - lng) * k * cl, by = (r[i+1][1] - lat) * k;
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+    let t = L ? -(ax * dx + ay * dy) / L : 0; t = Math.max(0, Math.min(1, t));
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return Math.round(best);
+}
+const ZR = () => CONFIG.ZONE_RADIUS_M || 1000;
+// in = داخل النطاق، out = خارجه، noloc = تعذر تحديد الموقع (يُعامل كمخالفة)
+function evalLoc(gate, l){
+  if (!l || l.error) return { state: 'noloc', err: (l && l.error) || 'تعذر تحديد الموقع' };
+  const d = distToRoute(gate, l.lat, l.lng);
+  if (d === null) return { state: 'in', d: 0 };
+  return { state: d <= ZR() + Math.min(l.acc || 0, 300) ? 'in' : 'out', d };   // هامش لدقة GPS حتى 300 م
+}
+const kmTxt = m => m >= 1000 ? (m / 1000).toFixed(1) + ' كم' : m + ' م';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const zoneLast = () => (session && session.zone && Date.parse(session.zone.ts)) || 0;
+
+/* --- الإنذارات: تُحفظ على الهاتف وتُرفع فور توفر الإنترنت --- */
+function pushAlarm(base, l, st, extra){
+  const q = LS.get('hasr_alq', []);
+  const ok = l && !l.error;
+  q.push(Object.assign({ id: uuid(), ts: new Date().toISOString(), device: DEVICE,
+    dist: st && st.d != null ? st.d : '', lat: ok ? l.lat : '', lng: ok ? l.lng : '', acc: ok ? l.acc : '',
+    err: (l && l.error) || '' }, base, extra || {}));
+  LS.set('hasr_alq', q.slice(-300));
+}
+function setPing(active){
+  if (!session) return;
+  const z = session.zone || {};
+  LS.set('hasr_ping', { sid: session.sid, device: DEVICE, counter: session.counter, gate: session.gate, group: session.group, shift: session.shift,
+    ts: z.ts || new Date().toISOString(), state: z.state || '', dist: z.d != null ? z.d : '', lat: z.lat || '', lng: z.lng || '', acc: z.acc || '', active: !!active });
+}
+let alSyncing = false;
+async function syncAlarms(){
+  const q = LS.get('hasr_alq', []), ping = LS.get('hasr_ping');
+  if ((!q.length && !ping) || !navigator.onLine || !scriptUrl() || alSyncing) return;
+  alSyncing = true;
+  try {
+    const r = await fetch(scriptUrl(), { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ key: CONFIG.API_KEY, device: DEVICE, clientTime: new Date().toISOString(), records: [], alarms: q, ping: ping || null }) });
+    const d = await r.json();
+    if (d.ok){
+      const acc = new Set(d.acceptedAlarms || []);
+      LS.set('hasr_alq', LS.get('hasr_alq', []).filter(x => !acc.has(x.id)));
+      const cur = LS.get('hasr_ping');
+      if (ping && cur && cur.ts === ping.ts && cur.active === ping.active) LS.del('hasr_ping');
+    }
+  } catch(e){} finally { alSyncing = false; }
+}
+
+/* --- الفحص: عند البدء، وكل 5 دقائق، وعند العودة إلى التطبيق --- */
+let zoneBusy = false;
+async function zoneCheck(){
+  if (!session || zoneBusy) return;
+  zoneBusy = true; zoneUI(true);
+  try {
+    let l = await getLoc(20000), st = evalLoc(session.gate, l);
+    if (st.state !== 'in' && session){ await sleep(15000); if (!session) return; l = await getLoc(20000); st = evalLoc(session.gate, l); }  // قراءة ثانية لتفادي إنذار كاذب
+    if (session) applyZone(st, l);
+  } finally { zoneBusy = false; zoneUI(); }
+}
+function applyZone(st, l, first){
+  if (!session) return;
+  const prev = session.zone && session.zone.state;
+  const prevTs = zoneLast();
+  const ok = l && !l.error;
+  session.zone = { state: st.state, d: st.d, ts: new Date().toISOString(), lat: ok ? l.lat : '', lng: ok ? l.lng : '', acc: ok ? l.acc : '', err: st.err || '' };
+  LS.set('hasr_session', session);
+  const base = { sid: session.sid, gate: session.gate, group: session.group, shift: session.shift, counter: session.counter };
+  // انقطاع طويل في الفحص (التطبيق مغلق أو في الخلفية)
+  const gap = prevTs ? Math.round((Date.now() - prevTs) / 60000) : 0;
+  if (!first && gap >= 15) pushAlarm(Object.assign({ type: 'انقطاع التحقق من الموقع' }, base), l, st, { gapMin: gap });
+  if (!first && prev !== st.state){
+    if (st.state === 'out') pushAlarm(Object.assign({ type: 'خروج عن نطاق الحصر' }, base), l, st);
+    else if (st.state === 'noloc') pushAlarm(Object.assign({ type: 'تعذر التحقق من الموقع' }, base), l, st);
+    else if (prev) pushAlarm(Object.assign({ type: 'العودة إلى النطاق' }, base), l, st);
+  }
+  setPing(true); syncAlarms();
+  zoneUI();
+}
+function zoneUI(checking){
+  if (!session){ $('zLock').classList.add('hidden'); return; }
+  const z = session.zone, bar = $('zBar');
+  $('zTime').textContent = z ? fmtTime(new Date(z.ts)).slice(0, 5) : '';
+  if (checking && (!z || z.state !== 'in')){ bar.className = 'zonebar chk'; $('zTxt').textContent = '📍 جارٍ التحقق من موقعك...'; }
+  else if (!z){ bar.className = 'zonebar chk'; $('zTxt').textContent = '📍 لم يتم التحقق من الموقع بعد'; }
+  else if (z.state === 'in'){ bar.className = 'zonebar'; $('zTxt').textContent = '📍 داخل نطاق الحصر ✓' + (z.d ? ' · يبعد ' + kmTxt(z.d) + ' عن الطريق' : ''); }
+  else { bar.className = 'zonebar bad'; $('zTxt').textContent = z.state === 'out' ? '⛔ خارج نطاق الحصر' : '⛔ الموقع غير متاح'; }
+  if (z && z.state !== 'in') showLock(checking); else $('zLock').classList.add('hidden');
+}
+function showLock(checking){
+  if (!session) return;
+  const z = session.zone || {};
+  $('zlTitle').textContent = z.state === 'noloc' ? 'تعذر تحديد موقعك' : 'أنت خارج نطاق موقع الحصر';
+  $('zlMsg').textContent = z.state === 'noloc'
+    ? 'شغّل الموقع (GPS) واسمح للتطبيق باستخدامه. لا يمكن العدّ بدون التحقق من وجودك في الموقع.'
+    : `يجب أن تكون على طريق ${session.gate} أو على بعد 1 كم منه لمتابعة العدّ.`;
+  $('zlDet').textContent = (z.state === 'out' ? `البعد عن الطريق: ${kmTxt(z.d)} · ` : z.err ? z.err + ' · ' : '') + 'آخر تحقق: ' + (z.ts ? fmtTime(new Date(z.ts)).slice(0, 5) : '—');
+  $('zlRetry').disabled = !!checking; $('zlRetry').textContent = checking ? 'جارٍ التحقق...' : '📍 إعادة التحقق الآن';
+  $('zLock').classList.remove('hidden');
+}
+$('zlRetry').onclick = () => zoneCheck();
+$('zlEnd').onclick = () => $('btnEnd').onclick();
+setInterval(() => { if (session && !zoneBusy && Date.now() - zoneLast() >= CONFIG.ZONE_CHECK_SECONDS * 1000) zoneCheck(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && session && Date.now() - zoneLast() >= 60000) zoneCheck(); });
+
 /* ===================== سجل الورديات (يُرفع إلى ورقة "الورديات") ===================== */
 function queueSession(sum){
   const q = LS.get('hasr_sessq', []);
@@ -519,6 +670,13 @@ $('btnEnd').onclick = async () => {
   }
   busy('جارٍ رفع البيانات...');
   session.endLoc = endLoc;
+  const stE = evalLoc(session.gate, endLoc);
+  session.endZone = stE;
+  if (stE.state !== 'in') pushAlarm({ type: stE.state === 'out' ? 'إنهاء الوردية خارج النطاق' : 'إنهاء الوردية دون تحديد الموقع',
+    sid: session.sid, gate: session.gate, group: session.group, shift: session.shift, counter: session.counter }, endLoc, stE);
+  if (stE.state !== 'noloc') session.zone = Object.assign({}, session.zone || {}, { state: stE.state, d: stE.d, ts: new Date().toISOString() });
+  setPing(false);
+  await syncAlarms();
   await syncNow(false);
   busy();
   const pend = (await DB.byIndex('synced', 0)).length;
@@ -529,6 +687,7 @@ $('btnEnd').onclick = async () => {
   const sum = buildSummary(pend);
   queueSession(sum); syncSessions();
   session = null; LS.del('hasr_session'); sessRecs = [];
+  $('zLock').classList.add('hidden');
   releaseWake();
   showSetup();
   showSummary(sum);
@@ -550,7 +709,7 @@ async function syncNow(manual){
   const url = scriptUrl();
   if (!url){ if (manual) toast('لم يُضبط رابط الربط — افتح ⚙ الإعدادات', 'err'); return; }
   if (!navigator.onLine){ if (manual) toast('لا يوجد إنترنت — البيانات محفوظة على الهاتف', 'err'); return; }
-  await syncSessions();
+  await syncSessions(); await syncAlarms();
   const pending = await DB.byIndex('synced', 0);
   if (!pending.length){ if (manual) toast('لا توجد بيانات جديدة للرفع', 'ok'); return; }
   syncing = true; $('btnUpload').disabled = true;
@@ -583,7 +742,7 @@ async function syncNow(manual){
   }
 }
 setInterval(() => { if (autoSync()) syncNow(false); }, CONFIG.AUTO_SYNC_SECONDS * 1000);
-window.addEventListener('online', () => { netStatus(); if (autoSync()) syncNow(false); });
+window.addEventListener('online', () => { netStatus(); syncAlarms(); if (autoSync()) syncNow(false); });
 window.addEventListener('offline', netStatus);
 function netStatus(){ const on = navigator.onLine; $('netDot').className = 'dot ' + (on ? 'on' : 'off'); $('netTxt').textContent = on ? 'متصل' : 'غير متصل'; }
 
@@ -693,7 +852,7 @@ function buildSummary(pending){
     start: session.start, firstRec: first, end: new Date().toISOString(),
     rows, totalIn: rows.reduce((a, r) => a + r.in, 0), totalOut: rows.reduce((a, r) => a + r.out, 0),
     cancelled: sessRecs.filter(r => r.status !== 'سليم').length, pending,
-    startLoc: session.startLoc || null, endLoc: session.endLoc || null
+    startLoc: session.startLoc || null, endLoc: session.endLoc || null, endZone: session.endZone || null
   };
   const list = LS.get('hasr_summaries', []); list.unshift(sum); LS.set('hasr_summaries', list.slice(0, 10));
   return sum;
@@ -702,7 +861,7 @@ let curSum = null;
 function drawSummary(sum){
   const cv = $('sumCanvas'), W = 1080, P = 60;
   const lines = wrapNotes(sum.notes);
-  const H = 1330 + lines.length * 46;
+  const H = 1394 + lines.length * 46;
   cv.width = W; cv.height = H;
   const x = cv.getContext('2d');
   x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
@@ -724,11 +883,13 @@ function drawSummary(sum){
     ['وقت الحصر', 'من ' + L(fmtTime(d1).slice(0, 5)) + ' إلى ' + L(fmtTime(d2).slice(0, 5)) + '   (المدة ' + L(pad(Math.floor(mins / 60)) + ':' + pad(mins % 60)) + ')']
   ];
   info.push(['موقع الإنهاء', sum.endLoc && !sum.endLoc.error ? L(sum.endLoc.lat + ', ' + sum.endLoc.lng) + '   (الدقة ' + L(String(sum.endLoc.acc)) + ' م)' : '⚠ ' + locText(sum.endLoc)]);
+  const ez = sum.endZone;
+  if (ez) info.push(['نطاق الحصر', ez.state === 'in' ? '✔ داخل النطاق عند الإنهاء' : ez.state === 'out' ? '⚠ خارج النطاق عند الإنهاء (' + kmTxt(ez.d) + ' عن الطريق)' : '⚠ لم يُتحقق (الموقع غير متاح)']);
   let y = 240;
   info.forEach(([k, v], i) => {
     if (i % 2 === 0) { x.fillStyle = '#f2f4f8'; x.fillRect(P, y - 32, W - 2 * P, 64); }
     x.fillStyle = '#6b7486'; x.font = F('bold', 30); x.textAlign = 'right'; x.fillText(k, W - P - 20, y);
-    x.fillStyle = (k === 'موقع الإنهاء' && !(sum.endLoc && !sum.endLoc.error)) ? '#c0392b' : '#1b2333'; x.font = F('bold', 32); x.fillText(String(v), W - P - 260, y);
+    x.fillStyle = ((k === 'موقع الإنهاء' && !(sum.endLoc && !sum.endLoc.error)) || (k === 'نطاق الحصر' && String(v).startsWith('⚠'))) ? '#c0392b' : (k === 'نطاق الحصر' ? '#1e8e3e' : '#1b2333'); x.font = F('bold', 32); x.fillText(String(v), W - P - 260, y);
     y += 64;
   });
   // الجدول
@@ -965,6 +1126,7 @@ async function showCount(){
   buildGrid(); renderLegends();
   sessRecs = (await DB.byIndex('sid', session.sid)).sort((a, b) => a.ts.localeCompare(b.ts));
   updateCounts(); refreshPending(); requestWake();
+  zoneUI(); if (Date.now() - zoneLast() > 60000) zoneCheck();
 }
 function tick(){
   const d = new Date();
@@ -988,6 +1150,7 @@ function tick(){
   if (openId){ const s0 = LS.get('hasr_summaries', []).find(x => x.id === openId); if (s0) showSummary(s0); else LS.del('hasr_sumopen'); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (autoSync()) setTimeout(() => syncNow(false), 3000);
+  setTimeout(syncAlarms, 4000);
 })();
 </script>
 </body>

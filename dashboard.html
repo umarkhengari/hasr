@@ -56,12 +56,24 @@ td.num,th.num{text-align:left}
 .admgrid input{padding:9px;border:2px solid #d6dbe6;border-radius:10px;font-size:15px;direction:ltr}
 .admbtns{display:flex;gap:8px;margin-top:10px}
 .chip.danger{background:var(--red);border-color:var(--red);color:#fff}.chip:disabled{opacity:.4}
+.alert{border-radius:12px;padding:12px 14px;margin-bottom:10px;font-size:14px;line-height:1.7}
+.alert.red{background:#fdecea;border:2px solid var(--red);color:#7b1f16}
+.alert.amb{background:#fff4d6;border:2px solid var(--amb);color:#6b4a06}
+.alert.grn{background:#e6f4ea;border:1px solid #a9d8b8;color:#145c2b}
+.alert h4{margin:0 0 6px;font-size:16px}
+.alert .it{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:6px 0;border-top:1px dashed rgba(0,0,0,.15)}
+.alert a,.zl{color:var(--cyan);font-weight:700;text-decoration:none}
+.alert.flash{animation:fl 1s 6}@keyframes fl{50%{box-shadow:0 0 0 6px rgba(192,57,43,.35)}}
+.zb{display:inline-block;padding:2px 8px;border-radius:12px;font-size:12px;font-weight:700;white-space:nowrap}
+.zb.in{background:#e6f4ea;color:#145c2b}.zb.out{background:#fdecea;color:#7b1f16}.zb.old{background:#fff4d6;color:#6b4a06}.zb.na{background:#eef1f7;color:var(--mut)}
+tr.al-red td:first-child{border-right:4px solid var(--red)}tr.al-amb td:first-child{border-right:4px solid var(--amb)}tr.al-grn td:first-child{border-right:4px solid var(--grn)}
+.hbtns{display:flex;gap:6px}
 </style>
 </head>
 <body>
 <header><div class="wrap hrow">
   <div><div class="ht">لوحة متابعة حصر المركبات</div><div class="hs" id="upd">إدارة خدمات الطريق الدولي</div></div>
-  <button class="hbtn" id="btnRef">⟳ تحديث</button>
+  <div class="hbtns"><button class="hbtn" id="btnBell" title="تفعيل التنبيه الصوتي والإشعارات">🔔</button><button class="hbtn" id="btnRef">⟳ تحديث</button></div>
 </div></header>
 
 <div id="login">
@@ -78,6 +90,7 @@ td.num,th.num{text-align:left}
     <div id="gates" style="display:flex;flex-wrap:wrap;gap:6px"></div>
   </div>
 
+  <div id="alertBox"></div>
   <div class="kpis">
     <div class="kpi"><div class="n" id="kTotal">0</div><div class="l">إجمالي المركبات (اليوم المحدد)</div></div>
     <div class="kpi c"><div class="n" id="kHour">0</div><div class="l">آخر 60 دقيقة</div></div>
@@ -86,6 +99,7 @@ td.num,th.num{text-align:left}
   </div>
 
   <div class="card"><h3>العدّادون <span class="sub" id="kTeams"></span></h3><div id="tTeams"></div></div>
+  <div class="card"><h3>سجل الإنذارات <span class="sub" id="kAl"></span></h3><div id="tAl"></div></div>
   <div class="card"><h3>حسب البوابة والاتجاه</h3><div id="tGD"></div></div>
   <div class="card"><h3>حسب نوع المركبة والاتجاه</h3><div id="tCls"></div></div>
   <div class="card"><h3>التوزيع الساعي <span class="sub">(الذهبي = ساعة الذروة)</span></h3><div class="hours" id="hours"></div></div>
@@ -103,7 +117,7 @@ td.num,th.num{text-align:left}
       <div id="aMsg" class="sub" style="margin-top:8px"></div>
     </div>
   </div>
-  <div class="sub" style="text-align:center">تتحدّث اللوحة تلقائياً كل دقيقة · البيانات تظهر بعد رفعها من هواتف الفرق</div>
+  <div class="sub" style="text-align:center">تتحدّث اللوحة تلقائياً كل دقيقة · البيانات تظهر بعد رفعها من هواتف الفرق · اضغط 🔔 لتفعيل صوت الإنذار والإشعارات</div>
 </div></main>
 
 <script src="config.js"></script>
@@ -157,11 +171,11 @@ function render(){
 
   // الفرق
   if (!teams.length) $('tTeams').innerHTML = '<div class="empty">لا توجد بيانات مرفوعة لهذا اليوم بعد</div>';
-  else $('tTeams').innerHTML = '<table><tr><th>الحالة</th><th>العدّاد</th><th>البوابة / الوردية</th><th>الملاحظات</th><th class="num">العدد</th><th>آخر تسجيل</th><th>آخر رفع</th></tr>' +
+  else $('tTeams').innerHTML = '<table><tr><th>الحالة</th><th>العدّاد</th><th>البوابة / الوردية</th><th>الملاحظات</th><th>الموقع</th><th class="num">العدد</th><th>آخر تسجيل</th><th>آخر رفع</th></tr>' +
     teams.sort((a, b) => b.lastUpload - a.lastUpload).map(t => {
       const m = (Date.now() - t.lastUpload) / 60000;
       const st = m < 15 ? 'ok' : m < 60 ? 'warn' : 'bad';
-      return `<tr><td><span class="dot ${st}"></span></td><td>${esc(t.counter)}<div class="sub">${esc(t.device)}</div></td><td>${esc(t.gate)}<div class="sub">${esc(t.group || '')}${t.shift ? ' · الوردية ' + esc(t.shift) : ''}</div></td><td class="sub" style="max-width:220px">${esc(t.notes || '—')}</td><td class="num"><b>${fmt(t.count)}</b></td><td>${tm(t.lastRecord)}</td><td>${ago(t.lastUpload)}</td></tr>`;
+      return `<tr><td><span class="dot ${st}"></span></td><td>${esc(t.counter)}<div class="sub">${esc(t.device)}</div></td><td>${esc(t.gate)}<div class="sub">${esc(t.group || '')}${t.shift ? ' · الوردية ' + esc(t.shift) : ''}</div></td><td class="sub" style="max-width:220px">${esc(t.notes || '—')}</td><td>${zoneBadge(zoneOf(t.device))}</td><td class="num"><b>${fmt(t.count)}</b></td><td>${tm(t.lastRecord)}</td><td>${ago(t.lastUpload)}</td></tr>`;
     }).join('') + '</table><div class="sub" style="margin-top:6px"><span class="dot ok"></span>رفع خلال 15 د &nbsp; <span class="dot warn"></span>خلال ساعة &nbsp; <span class="dot bad"></span>أكثر من ساعة (تحقق من الفريق)</div>';
 
   // البوابة والاتجاه
@@ -192,7 +206,75 @@ function render(){
   $('tAll').innerHTML = '<table><tr><th>البوابة</th><th class="num">أيام الحصر</th><th class="num">إجمالي المركبات</th><th class="num">متوسط يومي</th></tr>' +
     CONFIG.GATES.map(g => { const x = og[g]; return x ? `<tr><td>${esc(g)}</td><td class="num">${x.days}</td><td class="num"><b>${fmt(x.total)}</b></td><td class="num">${fmt(x.total / x.days)}</td></tr>` : `<tr><td>${esc(g)}</td><td class="num">0</td><td class="num">—</td><td class="num">—</td></tr>`; }).join('') +
     `<tr><th>الإجمالي</th><th></th><th class="num">${fmt(d.overall.total)}</th><th></th></tr></table>`;
+  renderAlerts();
 }
+
+/* ---------- نطاق الموقع والإنذارات ---------- */
+const STALE_MIN = 15;   // وردية جارية بلا تحقق من الموقع أكثر من 15 دقيقة = تنبيه
+const zoneOf = dev => (DATA.zone || []).find(z => z.device === dev);
+const kmT = m => m === '' || m == null ? '' : (m >= 1000 ? (m / 1000).toFixed(1) + ' كم' : m + ' م');
+function zoneBadge(z){
+  if (!z) return '<span class="zb na">—</span>';
+  if (!z.active) return `<span class="zb na">انتهت الوردية</span>`;
+  const m = (Date.now() - z.ts) / 60000;
+  if (z.state === 'خارج النطاق') return `<span class="zb out">⛔ خارج النطاق ${esc(kmT(z.dist))}</span>${z.link ? ` <a class="zl" href="${esc(z.link)}" target="_blank">📍</a>` : ''}`;
+  if (z.state === 'الموقع غير متاح') return '<span class="zb out">⛔ الموقع غير متاح</span>';
+  if (m > STALE_MIN) return `<span class="zb old">لا يوجد تحقق ${ago(z.ts)}</span>`;
+  return `<span class="zb in">✓ داخل النطاق</span>`;
+}
+const RED_TYPES = t => t !== 'العودة إلى النطاق' && t !== 'انقطاع التحقق من الموقع';
+function renderAlerts(){
+  const d = DATA, gf = x => gateFilter === 'الكل' || x.gate === gateFilter;
+  const act = (d.zone || []).filter(z => z.active && gf(z) && Date.now() - z.ts < 12 * 3600000);   // وردية جارية لم تُنهَ (يُتجاهل ما مضى عليه أكثر من 12 ساعة)
+  const red = act.filter(z => z.state === 'خارج النطاق' || z.state === 'الموقع غير متاح');
+  const stale = act.filter(z => !red.includes(z) && (Date.now() - z.ts) / 60000 > STALE_MIN);
+  let h = '';
+  if (red.length) h += `<div class="alert red" id="alRed"><h4>⛔ مخالفات نشطة الآن (${red.length})</h4>` + red.map(z =>
+    `<div class="it"><span><b>${esc(z.counter)}</b> — ${esc(z.gate)} · ${esc(z.group || '')} ${z.shift ? '· الوردية ' + esc(z.shift) : ''}</span><span>${esc(z.state)}${z.dist !== '' ? ' (' + esc(kmT(z.dist)) + ' عن الطريق)' : ''} · ${ago(z.ts)} ${z.link ? `· <a href="${esc(z.link)}" target="_blank">📍 الموقع</a>` : ''}</span></div>`).join('') + '</div>';
+  if (stale.length) h += `<div class="alert amb"><h4>⚠ لم يصل تحقق من الموقع منذ أكثر من ${STALE_MIN} دقيقة (${stale.length})</h4>` + stale.map(z =>
+    `<div class="it"><span><b>${esc(z.counter)}</b> — ${esc(z.gate)}</span><span>آخر تحقق ${ago(z.ts)} · قد يكون التطبيق مغلقاً أو لا يوجد إنترنت — تواصل مع العدّاد</span></div>`).join('') + '</div>';
+  if (!h) h = act.length ? `<div class="alert grn">✓ جميع العدّادين في الورديات الجارية (${act.length}) داخل نطاق الحصر</div>` : '';
+  $('alertBox').innerHTML = h;
+  // سجل اليوم
+  const al = (d.alarms || []).filter(gf);
+  $('kAl').textContent = al.length ? `(${al.filter(a => RED_TYPES(a.type)).length} مخالفة · ${al.length} حدث)` : '';
+  $('tAl').innerHTML = !al.length ? '<div class="empty">لا توجد إنذارات في هذا اليوم</div>' :
+    '<table><tr><th>الوقت</th><th>النوع</th><th>العدّاد</th><th>البوابة</th><th>التفاصيل</th><th>البريد</th></tr>' +
+    al.map(a => `<tr class="${a.type === 'العودة إلى النطاق' ? 'al-grn' : RED_TYPES(a.type) ? 'al-red' : 'al-amb'}"><td>${tm(a.ts)}${a.delay >= 5 ? `<div class="sub">وصل بعد ${a.delay} د</div>` : ''}</td><td><b>${esc(a.type)}</b></td><td>${esc(a.counter)}</td><td>${esc(a.gate)}</td><td class="sub">${esc(a.det || '')}${a.link ? ` <a class="zl" href="${esc(a.link)}" target="_blank">📍</a>` : ''}</td><td class="sub">${esc(a.mail || '')}</td></tr>`).join('') + '</table>';
+  // تنبيه بالصوت والإشعار عند ظهور مخالفة جديدة
+  const seen = new Set(JSON.parse(LS.get('hasr_seen_al') || '[]'));
+  const fresh = (d.alarms || []).filter(a => RED_TYPES(a.type) && !seen.has(a.id) && Date.now() - a.ts < 3 * 3600000);
+  if (fresh.length && seen.size){ alarmSound(); notify(fresh); const e = $('alRed'); if (e) e.classList.add('flash'); }
+  (d.alarms || []).forEach(a => seen.add(a.id));
+  LS.set('hasr_seen_al', JSON.stringify([...seen].slice(-800)));
+  if (!seen.size) LS.set('hasr_seen_al', '["_"]');
+  document.title = (red.length ? `(${red.length}) ⛔ ` : '') + 'لوحة متابعة الحصر – الطريق الدولي';
+}
+let actx = null;
+function unlockAudio(){ try { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch(e){} }
+function alarmSound(){
+  if (LS.get('hasr_sound') === 'off' || !actx) return;
+  try { [0, .45, .9].forEach(t => { const o = actx.createOscillator(), g = actx.createGain(); o.type = 'square'; o.frequency.value = 880;
+    g.gain.setValueAtTime(.0001, actx.currentTime + t); g.gain.exponentialRampToValueAtTime(.3, actx.currentTime + t + .02); g.gain.exponentialRampToValueAtTime(.0001, actx.currentTime + t + .35);
+    o.connect(g).connect(actx.destination); o.start(actx.currentTime + t); o.stop(actx.currentTime + t + .4); }); } catch(e){}
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+}
+async function notify(list){
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const a = list[0], title = '⛔ ' + a.type, body = `${a.counter} — ${a.gate}${list.length > 1 ? ` (+${list.length - 1} أخرى)` : ''}`;
+  try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) return reg.showNotification(title, { body, icon: 'icon-192.png', tag: 'hasr-al', renotify: true }); } catch(e){}
+  try { new Notification(title, { body, icon: 'icon-192.png' }); } catch(e){}
+}
+function bellUI(){ const on = LS.get('hasr_sound') !== 'off'; $('btnBell').textContent = on ? '🔔' : '🔕'; }
+$('btnBell').onclick = async () => {
+  unlockAudio();
+  const on = LS.get('hasr_sound') !== 'off';
+  if (on && 'Notification' in window && Notification.permission === 'default'){ await Notification.requestPermission(); alarmSound(); bellUI(); return; }
+  LS.set('hasr_sound', on ? 'off' : 'on'); bellUI(); if (!on) alarmSound();
+};
+document.addEventListener('click', unlockAudio, { once: true });
+bellUI();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- إدارة البيانات ---------- */
 let admPreviewed = null;
@@ -244,7 +326,7 @@ $('btnLogin').onclick = async () => { KEY = $('iKey').value.trim(); if (!KEY) re
 $('iKey').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnLogin').click(); });
 $('btnRef').onclick = load;
 $('sDate').onchange = () => { selDate = $('sDate').value; load(); };
-setInterval(() => { if (KEY && document.visibilityState === 'visible') load(); }, 60000);
+setInterval(() => { if (KEY) load(); }, 60000);   // يستمر التحديث حتى في الخلفية لتصل الإشعارات
 document.addEventListener('visibilitychange', () => { if (KEY && document.visibilityState === 'visible') load(); });
 if (KEY) load(); else showLogin();
 </script>
