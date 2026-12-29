@@ -170,6 +170,9 @@ footer .end{border-color:var(--red);color:var(--red)}
       <label class="f" for="iCounter">اسم العدّاد <span class="req">* يجب كتابة الاسم الثلاثي</span></label>
       <input type="text" id="iCounter" placeholder="مثال: محمد علي أحمد" autocomplete="name">
       <div class="fieldmsg" id="mName"></div>
+      <label class="f" for="iCounter2">اسم العدّاد الثاني <span class="note">(اختياري — فقط إذا كان معك عدّاد ثانٍ)</span></label>
+      <input type="text" id="iCounter2" placeholder="اتركه فارغاً إذا كنت وحدك" autocomplete="off">
+      <div class="fieldmsg" id="mName2"></div>
       <label class="f" for="iNotes">ملاحظات <span class="req">* إلزامية</span></label>
       <textarea id="iNotes" rows="2" placeholder="من متى إلى متى الحصر، مثال: الحصر من الساعة 06:00 إلى 14:00"></textarea>
       <div class="fieldmsg" id="mNotes"></div>
@@ -384,6 +387,7 @@ function renderSetup(){
   renderShifts();
   renderLegends();
   if (!$('iCounter').value) $('iCounter').value = pick.counter || '';
+  if (!$('iCounter2').value) $('iCounter2').value = pick.counter2 || '';
   validateSetup();
 }
 function nameParts(v){ return v.trim().split(/\s+/).filter(w => w.length >= 2); }
@@ -394,14 +398,18 @@ function renderLegends(){
 function validateSetup(){
   const nameOk = nameParts($('iCounter').value).length >= 3;
   const notesOk = $('iNotes').value.trim().length >= 5;
+  const c2 = $('iCounter2').value.trim(), c2parts = nameParts(c2);
+  const name2Ok = !c2 || (c2parts.length >= 3 && c2parts.join(' ') !== nameParts($('iCounter').value).join(' '));
+  $('mName2').textContent = !c2 ? '' : c2parts.length < 3 ? 'اكتب الاسم الثلاثي للعدّاد الثاني، أو اترك الخانة فارغة' : !name2Ok ? 'اسم العدّاد الثاني مطابق للأول' : '';
   $('mName').textContent = $('iCounter').value.trim() && !nameOk ? 'اكتب الاسم الثلاثي كاملاً (ثلاثة أسماء على الأقل)' : '';
   $('mNotes').textContent = '';
-  const ok = pick.gate && pick.group && pick.shift && nameOk && notesOk && $('cTime').checked;
+  const ok = pick.gate && pick.group && pick.shift && nameOk && name2Ok && notesOk && $('cTime').checked;
   const missing = [];
   if (!pick.gate) missing.push('البوابة');
   if (!pick.group) missing.push('المجموعة');
   if (!pick.shift) missing.push('الوردية');
   if (!nameOk) missing.push('الاسم الثلاثي');
+  if (!name2Ok) missing.push('اسم العدّاد الثاني');
   if (!notesOk) missing.push('الملاحظات');
   if (!$('cTime').checked) missing.push('تأكيد الوقت');
   $('btnStart').textContent = ok ? 'بدء الحصر' : 'أكمل: ' + missing.join('، ');
@@ -409,6 +417,7 @@ function validateSetup(){
   $('setupWarn').textContent = scriptUrl() ? '' : 'تنبيه: لم يُضبط رابط الربط بعد (من ⚙). يمكن العدّ والحفظ على الهاتف، والرفع لاحقاً.';
 }
 $('iCounter').addEventListener('input', () => { pick.counter = $('iCounter').value.trim(); LS.set('hasr_pick', pick); validateSetup(); });
+$('iCounter2').addEventListener('input', () => { pick.counter2 = $('iCounter2').value.trim(); LS.set('hasr_pick', pick); validateSetup(); });
 $('cTime').addEventListener('change', validateSetup);
 $('iNotes').addEventListener('input', validateSetup);
 $('btnStart').onclick = async () => {
@@ -418,13 +427,13 @@ $('btnStart').onclick = async () => {
   busy();
   if (st0.state !== 'in'){
     const cname = nameParts($('iCounter').value).join(' ');
-    pushAlarm({ type: 'محاولة بدء خارج النطاق', sid: '', gate: pick.gate, group: pick.group, shift: pick.shift, counter: cname }, l0, st0);
+    pushAlarm({ type: 'محاولة بدء خارج النطاق', sid: '', gate: pick.gate, group: pick.group, shift: pick.shift, counter: cname, counter2: nameParts($('iCounter2').value).join(' ') }, l0, st0);
     syncAlarms();
     return alert(st0.state === 'out'
       ? `لا يمكن بدء الحصر.\n\nأنت خارج نطاق ${pick.gate}، وتبعد عن الطريق نحو ${kmTxt(st0.d)}.\nالمسموح: حتى 1 كم من طريق البوابة.\n\nتوجّه إلى موقع الحصر ثم حاول مجدداً.`
       : `لا يمكن بدء الحصر بدون تحديد الموقع.\n\n${l0.error || 'تعذر تحديد الموقع'}.\nشغّل الموقع (GPS) واسمح للتطبيق باستخدامه، ثم حاول مجدداً.`);
   }
-  session = { sid: uuid(), gate: pick.gate, group: pick.group, shift: pick.shift, counter: nameParts($('iCounter').value).join(' '), notes: $('iNotes').value.trim(), start: new Date().toISOString() };
+  session = { sid: uuid(), gate: pick.gate, group: pick.group, shift: pick.shift, counter: nameParts($('iCounter').value).join(' '), counter2: nameParts($('iCounter2').value).join(' '), notes: $('iNotes').value.trim(), start: new Date().toISOString() };
   $('iNotes').value = ''; pick.shiftManual = false; LS.set('hasr_pick', pick);
   LS.set('hasr_session', session);
   sessRecs = [];
@@ -464,7 +473,7 @@ async function addRecord(cat, dir, btn){
   const now = new Date();
   const rec = {
     id: uuid(), sid: session.sid, ts: now.toISOString(),
-    gate: session.gate, dir: dir, shift: session.shift || '', group: session.group || '', counter: session.counter, notes: session.notes || '',
+    gate: session.gate, dir: dir, shift: session.shift || '', group: session.group || '', counter: session.counter, counter2: session.counter2 || '', notes: session.notes || '',
     cat: cat.code, catName: cat.name, tariff: 0, load: '', device: DEVICE, status: 'سليم', synced: 0
   };
   sessRecs.push(rec);
@@ -562,7 +571,7 @@ function pushAlarm(base, l, st, extra){
 function setPing(active){
   if (!session) return;
   const z = session.zone || {};
-  LS.set('hasr_ping', { sid: session.sid, device: DEVICE, counter: session.counter, gate: session.gate, group: session.group, shift: session.shift,
+  LS.set('hasr_ping', { sid: session.sid, device: DEVICE, counter: session.counter, counter2: session.counter2 || '', gate: session.gate, group: session.group, shift: session.shift,
     ts: z.ts || new Date().toISOString(), state: z.state || '', dist: z.d != null ? z.d : '', lat: z.lat || '', lng: z.lng || '', acc: z.acc || '', active: !!active });
 }
 let alSyncing = false;
@@ -601,7 +610,7 @@ function applyZone(st, l, first){
   const ok = l && !l.error;
   session.zone = { state: st.state, d: st.d, ts: new Date().toISOString(), lat: ok ? l.lat : '', lng: ok ? l.lng : '', acc: ok ? l.acc : '', err: st.err || '' };
   LS.set('hasr_session', session);
-  const base = { sid: session.sid, gate: session.gate, group: session.group, shift: session.shift, counter: session.counter };
+  const base = { sid: session.sid, gate: session.gate, group: session.group, shift: session.shift, counter: session.counter, counter2: session.counter2 || '' };
   // انقطاع طويل في الفحص (التطبيق مغلق أو في الخلفية)
   const gap = prevTs ? Math.round((Date.now() - prevTs) / 60000) : 0;
   if (!first && gap >= 15) pushAlarm(Object.assign({ type: 'انقطاع التحقق من الموقع' }, base), l, st, { gapMin: gap });
@@ -642,7 +651,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* ===================== سجل الورديات (يُرفع إلى ورقة "الورديات") ===================== */
 function queueSession(sum){
   const q = LS.get('hasr_sessq', []);
-  q.push({ sid: sum.id, gate: sum.gate, group: sum.group, shift: sum.shift, counter: sum.counter, notes: sum.notes,
+  q.push({ sid: sum.id, gate: sum.gate, group: sum.group, shift: sum.shift, counter: sum.counter, counter2: sum.counter2 || '', notes: sum.notes,
     start: sum.start, end: sum.end, totalIn: sum.totalIn, totalOut: sum.totalOut,
     byType: sum.rows.map(r => r.name + ': ' + (r.in + r.out)).join(' | '), cancelled: sum.cancelled, device: sum.device,
     startLoc: sum.startLoc || null, endLoc: sum.endLoc || null });
@@ -673,7 +682,7 @@ $('btnEnd').onclick = async () => {
   const stE = evalLoc(session.gate, endLoc);
   session.endZone = stE;
   if (stE.state !== 'in') pushAlarm({ type: stE.state === 'out' ? 'إنهاء الوردية خارج النطاق' : 'إنهاء الوردية دون تحديد الموقع',
-    sid: session.sid, gate: session.gate, group: session.group, shift: session.shift, counter: session.counter }, endLoc, stE);
+    sid: session.sid, gate: session.gate, group: session.group, shift: session.shift, counter: session.counter, counter2: session.counter2 || '' }, endLoc, stE);
   if (stE.state !== 'noloc') session.zone = Object.assign({}, session.zone || {}, { state: stE.state, d: stE.d, ts: new Date().toISOString() });
   setPing(false);
   await syncAlarms();
@@ -747,7 +756,7 @@ window.addEventListener('offline', netStatus);
 function netStatus(){ const on = navigator.onLine; $('netDot').className = 'dot ' + (on ? 'on' : 'off'); $('netTxt').textContent = on ? 'متصل' : 'غير متصل'; }
 
 /* ===================== التصدير والاستيراد ===================== */
-const CSV_COLS = ['id','ts','gate','dir','shift','group','counter','cat','catName','tariff','load','device','status','sid','notes'];
+const CSV_COLS = ['id','ts','gate','dir','shift','group','counter','cat','catName','tariff','load','device','status','sid','notes','counter2'];
 const csvEsc = v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
 async function exportCsv(pendingOnly){
   const recs = pendingOnly ? await DB.byIndex('synced', 0) : await DB.all();
@@ -848,7 +857,7 @@ function buildSummary(pending){
   const sum = {
     id: session.sid, gate: session.gate, group: session.group || '—', shift: session.shift || '—',
     shiftTime: CONFIG.SHIFT_TIMES[CONFIG.SHIFTS.indexOf(session.shift)] || '',
-    counter: session.counter, notes: session.notes || '—', device: DEVICE,
+    counter: session.counter, counter2: session.counter2 || '', notes: session.notes || '—', device: DEVICE,
     start: session.start, firstRec: first, end: new Date().toISOString(),
     rows, totalIn: rows.reduce((a, r) => a + r.in, 0), totalOut: rows.reduce((a, r) => a + r.out, 0),
     cancelled: sessRecs.filter(r => r.status !== 'سليم').length, pending,
@@ -861,7 +870,7 @@ let curSum = null;
 function drawSummary(sum){
   const cv = $('sumCanvas'), W = 1080, P = 60;
   const lines = wrapNotes(sum.notes);
-  const H = 1394 + lines.length * 46;
+  const H = 1394 + (sum.counter2 ? 64 : 0) + lines.length * 46;
   cv.width = W; cv.height = H;
   const x = cv.getContext('2d');
   x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
@@ -879,7 +888,7 @@ function drawSummary(sum){
   const mins = Math.max(0, Math.round((d2 - d1) / 60000));
   const info = [
     ['البوابة', sum.gate], ['المجموعة', sum.group], ['الوردية', sum.shift + (sum.shiftTime ? '  (من ' + sum.shiftTime.split(' – ').map(L).join(' إلى ') + ')' : '')],
-    ['اسم العدّاد', sum.counter], ['التاريخ', L(fmtDate(d1))],
+    ...(sum.counter2 ? [['العدّاد الأول', sum.counter], ['العدّاد الثاني', sum.counter2]] : [['اسم العدّاد', sum.counter]]), ['التاريخ', L(fmtDate(d1))],
     ['وقت الحصر', 'من ' + L(fmtTime(d1).slice(0, 5)) + ' إلى ' + L(fmtTime(d2).slice(0, 5)) + '   (المدة ' + L(pad(Math.floor(mins / 60)) + ':' + pad(mins % 60)) + ')']
   ];
   info.push(['موقع الإنهاء', sum.endLoc && !sum.endLoc.error ? L(sum.endLoc.lat + ', ' + sum.endLoc.lng) + '   (الدقة ' + L(String(sum.endLoc.acc)) + ' م)' : '⚠ ' + locText(sum.endLoc)]);
@@ -975,7 +984,7 @@ $('btnSumJpg').onclick = async () => { download(await canvasJpeg(), sumFileName(
 $('btnSumPdf').onclick = async () => { download(await makePdf(), sumFileName('pdf')); toast('تم حفظ ملف PDF', 'ok'); };
 function shareText(){
   const ml = mapsLink(curSum.endLoc);
-  return `ملخص وردية الحصر\n${curSum.gate} · ${curSum.group} · الوردية ${curSum.shift}\nالعدّاد: ${curSum.counter}\nالإجمالي: ${curSum.totalIn + curSum.totalOut} (داخل ${curSum.totalIn} / خارج ${curSum.totalOut})\nموقع الإنهاء: ${ml || locText(curSum.endLoc)}`;
+  return `ملخص وردية الحصر\n${curSum.gate} · ${curSum.group} · الوردية ${curSum.shift}\nالعدّاد: ${curSum.counter}${curSum.counter2 ? ' + ' + curSum.counter2 : ''}\nالإجمالي: ${curSum.totalIn + curSum.totalOut} (داخل ${curSum.totalIn} / خارج ${curSum.totalOut})\nموقع الإنهاء: ${ml || locText(curSum.endLoc)}`;
 }
 // المشاركة تُستدعى فوراً عند الضغط (دون انتظار) لأن المتصفح يرفضها إذا تأخرت عن ضغطة المستخدم
 function canShareFiles(files){ try { return !!(navigator.canShare && navigator.canShare({ files })); } catch(e){ return false; } }
@@ -1009,7 +1018,7 @@ function stampLines(){
   const now = new Date(), loc = camLoc;
   return [
     `${curSum.gate} · ${curSum.group} · الوردية ${curSum.shift}`,
-    `${curSum.counter}`,
+    `${curSum.counter}${curSum.counter2 ? ' + ' + curSum.counter2 : ''}`,
     `${Liso(fmtDate(now) + '  ' + fmtTime(now))}`,
     loc && !loc.error ? `📍 ${Liso(loc.lat + ', ' + loc.lng)}   (الدقة ${Liso(String(loc.acc))} م)` : '📍 ' + locText(loc)
   ];
@@ -1122,7 +1131,7 @@ function showSetup(){
 }
 async function showCount(){
   $('vSetup').classList.add('hidden'); $('vCount').classList.remove('hidden'); $('footer').classList.remove('hidden');
-  $('hSub').textContent = `${session.gate} • ${session.group || ''} • الوردية ${session.shift || ''} • ${session.counter}`;
+  $('hSub').textContent = `${session.gate} • ${session.group || ''} • الوردية ${session.shift || ''} • ${session.counter}${session.counter2 ? ' + ' + session.counter2 : ''}`;
   buildGrid(); renderLegends();
   sessRecs = (await DB.byIndex('sid', session.sid)).sort((a, b) => a.ts.localeCompare(b.ts));
   updateCounts(); refreshPending(); requestWake();

@@ -124,6 +124,7 @@ tr.al-red td:first-child{border-right:4px solid var(--red)}tr.al-amb td:first-ch
 <script>
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 1 });
+const who = x => esc(x.counter) + (x.counter2 ? ' <span style="color:var(--mut)">+</span> ' + esc(x.counter2) : '');
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 const ago = ms => { if (!ms) return '—'; const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'الآن' : m < 60 ? `منذ ${m} د` : `منذ ${Math.floor(m/60)} س ${m%60} د`; };
 const tm = ms => ms ? new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '—';
@@ -175,7 +176,7 @@ function render(){
     teams.sort((a, b) => b.lastUpload - a.lastUpload).map(t => {
       const m = (Date.now() - t.lastUpload) / 60000;
       const st = m < 15 ? 'ok' : m < 60 ? 'warn' : 'bad';
-      return `<tr><td><span class="dot ${st}"></span></td><td>${esc(t.counter)}<div class="sub">${esc(t.device)}</div></td><td>${esc(t.gate)}<div class="sub">${esc(t.group || '')}${t.shift ? ' · الوردية ' + esc(t.shift) : ''}</div></td><td class="sub" style="max-width:220px">${esc(t.notes || '—')}</td><td>${zoneBadge(zoneOf(t.device))}</td><td class="num"><b>${fmt(t.count)}</b></td><td>${tm(t.lastRecord)}</td><td>${ago(t.lastUpload)}</td></tr>`;
+      return `<tr><td><span class="dot ${st}"></span></td><td>${who(t)}<div class="sub">${esc(t.device)}</div></td><td>${esc(t.gate)}<div class="sub">${esc(t.group || '')}${t.shift ? ' · الوردية ' + esc(t.shift) : ''}</div></td><td class="sub" style="max-width:220px">${esc(t.notes || '—')}</td><td>${zoneBadge(zoneOf(t.device))}</td><td class="num"><b>${fmt(t.count)}</b></td><td>${tm(t.lastRecord)}</td><td>${ago(t.lastUpload)}</td></tr>`;
     }).join('') + '</table><div class="sub" style="margin-top:6px"><span class="dot ok"></span>رفع خلال 15 د &nbsp; <span class="dot warn"></span>خلال ساعة &nbsp; <span class="dot bad"></span>أكثر من ساعة (تحقق من الفريق)</div>';
 
   // البوابة والاتجاه
@@ -230,9 +231,9 @@ function renderAlerts(){
   const stale = act.filter(z => !red.includes(z) && (Date.now() - z.ts) / 60000 > STALE_MIN);
   let h = '';
   if (red.length) h += `<div class="alert red" id="alRed"><h4>⛔ مخالفات نشطة الآن (${red.length})</h4>` + red.map(z =>
-    `<div class="it"><span><b>${esc(z.counter)}</b> — ${esc(z.gate)} · ${esc(z.group || '')} ${z.shift ? '· الوردية ' + esc(z.shift) : ''}</span><span>${esc(z.state)}${z.dist !== '' ? ' (' + esc(kmT(z.dist)) + ' عن الطريق)' : ''} · ${ago(z.ts)} ${z.link ? `· <a href="${esc(z.link)}" target="_blank">📍 الموقع</a>` : ''}</span></div>`).join('') + '</div>';
+    `<div class="it"><span><b>${who(z)}</b> — ${esc(z.gate)} · ${esc(z.group || '')} ${z.shift ? '· الوردية ' + esc(z.shift) : ''}</span><span>${esc(z.state)}${z.dist !== '' ? ' (' + esc(kmT(z.dist)) + ' عن الطريق)' : ''} · ${ago(z.ts)} ${z.link ? `· <a href="${esc(z.link)}" target="_blank">📍 الموقع</a>` : ''}</span></div>`).join('') + '</div>';
   if (stale.length) h += `<div class="alert amb"><h4>⚠ لم يصل تحقق من الموقع منذ أكثر من ${STALE_MIN} دقيقة (${stale.length})</h4>` + stale.map(z =>
-    `<div class="it"><span><b>${esc(z.counter)}</b> — ${esc(z.gate)}</span><span>آخر تحقق ${ago(z.ts)} · قد يكون التطبيق مغلقاً أو لا يوجد إنترنت — تواصل مع العدّاد</span></div>`).join('') + '</div>';
+    `<div class="it"><span><b>${who(z)}</b> — ${esc(z.gate)}</span><span>آخر تحقق ${ago(z.ts)} · قد يكون التطبيق مغلقاً أو لا يوجد إنترنت — تواصل مع العدّاد</span></div>`).join('') + '</div>';
   if (!h) h = act.length ? `<div class="alert grn">✓ جميع العدّادين في الورديات الجارية (${act.length}) داخل نطاق الحصر</div>` : '';
   $('alertBox').innerHTML = h;
   // سجل اليوم
@@ -240,7 +241,7 @@ function renderAlerts(){
   $('kAl').textContent = al.length ? `(${al.filter(a => RED_TYPES(a.type)).length} مخالفة · ${al.length} حدث)` : '';
   $('tAl').innerHTML = !al.length ? '<div class="empty">لا توجد إنذارات في هذا اليوم</div>' :
     '<table><tr><th>الوقت</th><th>النوع</th><th>العدّاد</th><th>البوابة</th><th>التفاصيل</th><th>البريد</th></tr>' +
-    al.map(a => `<tr class="${a.type === 'العودة إلى النطاق' ? 'al-grn' : RED_TYPES(a.type) ? 'al-red' : 'al-amb'}"><td>${tm(a.ts)}${a.delay >= 5 ? `<div class="sub">وصل بعد ${a.delay} د</div>` : ''}</td><td><b>${esc(a.type)}</b></td><td>${esc(a.counter)}</td><td>${esc(a.gate)}</td><td class="sub">${esc(a.det || '')}${a.link ? ` <a class="zl" href="${esc(a.link)}" target="_blank">📍</a>` : ''}</td><td class="sub">${esc(a.mail || '')}</td></tr>`).join('') + '</table>';
+    al.map(a => `<tr class="${a.type === 'العودة إلى النطاق' ? 'al-grn' : RED_TYPES(a.type) ? 'al-red' : 'al-amb'}"><td>${tm(a.ts)}${a.delay >= 5 ? `<div class="sub">وصل بعد ${a.delay} د</div>` : ''}</td><td><b>${esc(a.type)}</b></td><td>${who(a)}</td><td>${esc(a.gate)}</td><td class="sub">${esc(a.det || '')}${a.link ? ` <a class="zl" href="${esc(a.link)}" target="_blank">📍</a>` : ''}</td><td class="sub">${esc(a.mail || '')}</td></tr>`).join('') + '</table>';
   // تنبيه بالصوت والإشعار عند ظهور مخالفة جديدة
   const seen = new Set(JSON.parse(LS.get('hasr_seen_al') || '[]'));
   const fresh = (d.alarms || []).filter(a => RED_TYPES(a.type) && !seen.has(a.id) && Date.now() - a.ts < 3 * 3600000);
@@ -261,7 +262,7 @@ function alarmSound(){
 }
 async function notify(list){
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  const a = list[0], title = '⛔ ' + a.type, body = `${a.counter} — ${a.gate}${list.length > 1 ? ` (+${list.length - 1} أخرى)` : ''}`;
+  const a = list[0], title = '⛔ ' + a.type, body = `${a.counter}${a.counter2 ? ' + ' + a.counter2 : ''} — ${a.gate}${list.length > 1 ? ` (+${list.length - 1} أخرى)` : ''}`;
   try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) return reg.showNotification(title, { body, icon: 'icon-192.png', tag: 'hasr-al', renotify: true }); } catch(e){}
   try { new Notification(title, { body, icon: 'icon-192.png' }); } catch(e){}
 }
