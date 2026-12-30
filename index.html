@@ -176,7 +176,7 @@ footer .end{border-color:var(--red);color:var(--red)}
       <label class="f" for="iNotes">ملاحظات <span class="req">* إلزامية</span></label>
       <textarea id="iNotes" rows="2" placeholder="من متى إلى متى الحصر، مثال: الحصر من الساعة 06:00 إلى 14:00"></textarea>
       <div class="fieldmsg" id="mNotes"></div>
-      <div class="locnote">📍 <b>تنبيه مهم:</b> التطبيق يتحقق من موقعك <b>عند البدء وكل 5 دقائق</b>. إذا ابتعدت أكثر من <b>1 كم</b> عن طريق البوابة، أو أطفأت الموقع (GPS)، <b>يتوقف العدّ ويُرسل إنذار فوري للمتابع</b>. ويجب أيضاً <b>إنهاء الوردية وأنت في موقع الحصر</b>. اسمح للتطبيق بالوصول إلى الموقع دائماً.</div>
+      <div class="locnote">📍 <b>تنبيه مهم:</b> التطبيق يتحقق من موقعك <b>عند البدء وكل 5 دقائق</b>. إذا ابتعدت أكثر من <b>2 كم</b> عن طريق البوابة، أو أطفأت الموقع (GPS)، <b>يتوقف العدّ ويُرسل إنذار فوري للمتابع</b>. ويجب أيضاً <b>إنهاء الوردية وأنت في موقع الحصر</b>. اسمح للتطبيق بالوصول إلى الموقع دائماً.</div>
       <div class="legend" id="legendSetup"></div>
       <div class="timebox">
         <div class="note">وقت وتاريخ الهاتف الحالي</div>
@@ -430,7 +430,7 @@ $('btnStart').onclick = async () => {
     pushAlarm({ type: 'محاولة بدء خارج النطاق', sid: '', gate: pick.gate, group: pick.group, shift: pick.shift, counter: cname, counter2: nameParts($('iCounter2').value).join(' ') }, l0, st0);
     syncAlarms();
     return alert(st0.state === 'out'
-      ? `لا يمكن بدء الحصر.\n\nأنت خارج نطاق ${pick.gate}، وتبعد عن الطريق نحو ${kmTxt(st0.d)}.\nالمسموح: حتى 1 كم من طريق البوابة.\n\nتوجّه إلى موقع الحصر ثم حاول مجدداً.`
+      ? `لا يمكن بدء الحصر.\n\nأنت خارج نطاق ${pick.gate}، وتبعد عن الطريق نحو ${kmTxt(st0.d)}.\nالمسموح: حتى ${ZR() / 1000} كم من طريق البوابة.\n\nتوجّه إلى موقع الحصر ثم حاول مجدداً.`
       : `لا يمكن بدء الحصر بدون تحديد الموقع.\n\n${l0.error || 'تعذر تحديد الموقع'}.\nشغّل الموقع (GPS) واسمح للتطبيق باستخدامه، ثم حاول مجدداً.`);
   }
   session = { sid: uuid(), gate: pick.gate, group: pick.group, shift: pick.shift, counter: nameParts($('iCounter').value).join(' '), counter2: nameParts($('iCounter2').value).join(' '), notes: $('iNotes').value.trim(), start: new Date().toISOString() };
@@ -638,7 +638,7 @@ function showLock(checking){
   $('zlTitle').textContent = z.state === 'noloc' ? 'تعذر تحديد موقعك' : 'أنت خارج نطاق موقع الحصر';
   $('zlMsg').textContent = z.state === 'noloc'
     ? 'شغّل الموقع (GPS) واسمح للتطبيق باستخدامه. لا يمكن العدّ بدون التحقق من وجودك في الموقع.'
-    : `يجب أن تكون على طريق ${session.gate} أو على بعد 1 كم منه لمتابعة العدّ.`;
+    : `يجب أن تكون على طريق ${session.gate} أو على بعد ${ZR() / 1000} كم منه لمتابعة العدّ.`;
   $('zlDet').textContent = (z.state === 'out' ? `البعد عن الطريق: ${kmTxt(z.d)} · ` : z.err ? z.err + ' · ' : '') + 'آخر تحقق: ' + (z.ts ? fmtTime(new Date(z.ts)).slice(0, 5) : '—');
   $('zlRetry').disabled = !!checking; $('zlRetry').textContent = checking ? 'جارٍ التحقق...' : '📍 إعادة التحقق الآن';
   $('zLock').classList.remove('hidden');
