@@ -127,6 +127,38 @@ footer .end{border-color:var(--red);color:var(--red)}
 .zonebar.chk{background:#fff8e8;color:#7a5a12;border-color:var(--gold)}
 .zonebar.bad{background:#fdecea;color:#7b1f16;border-color:#e6a49c}
 #zLock{position:fixed;inset:0;z-index:15;background:rgba(120,20,12,.96);color:#fff;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center}
+
+/* ===== الوضع الليلي ===== */
+html[data-theme=dark]{--bg:#0e131d;--card:#1a2130;--txt:#e4e8f0;--mut:#98a2b6;color-scheme:dark}
+html[data-theme=dark] header{background:#141c30;border-bottom-color:#a88a4f}
+html[data-theme=dark] .panel{box-shadow:none;border:1px solid #263047}
+html[data-theme=dark] .panel h2,html[data-theme=dark] .sheet h3{color:var(--gold)}
+html[data-theme=dark] .opt{background:#141a27;border-color:#2e3850;color:var(--txt)}
+html[data-theme=dark] .opt.sel{background:#3b5498;border-color:#5b77c4;color:#fff}
+html[data-theme=dark] input[type=text],html[data-theme=dark] input[type=url],html[data-theme=dark] textarea{background:#121826;color:var(--txt);border-color:#2e3850}
+html[data-theme=dark] .timebox,html[data-theme=dark] .legend{background:#2a2414;border-color:#8a7040}
+html[data-theme=dark] .timebox .big,html[data-theme=dark] .legend b,html[data-theme=dark] .legend .lt,html[data-theme=dark] .lastbar b{color:var(--gold)}
+html[data-theme=dark] .primary{background:#3b5498}
+html[data-theme=dark] .secondary{background:transparent;color:#a9bcef;border-color:#3b5498}
+html[data-theme=dark] .danger{color:#ff8a7d;border-color:#c0392b}
+html[data-theme=dark] .lastbar,html[data-theme=dark] .notesbar{background:var(--card)}
+html[data-theme=dark] .tbox{background:#24314f}
+html[data-theme=dark] .locnote{background:#3a1a17;border-color:#7b2f27;color:#f3b8b0}
+html[data-theme=dark] #busy div,html[data-theme=dark] .sheet{background:var(--card);color:var(--txt)}
+html[data-theme=dark] #busy div{color:var(--gold)}
+html[data-theme=dark] .cat .tot{background:#24314f;color:#fff}
+html[data-theme=dark] footer{background:#141a27;border-top-color:#2a3346;box-shadow:none}
+html[data-theme=dark] footer button{background:transparent;color:#c9d3ee;border-color:#3b5498}
+html[data-theme=dark] footer .up{background:var(--gold);border-color:var(--gold);color:#1b2333}
+html[data-theme=dark] footer .end{color:#ff8a7d;border-color:#c0392b}
+html[data-theme=dark] .kv{border-bottom-color:#2e3850}
+html[data-theme=dark] .zonebar{background:#143022;color:#9be0b4;border-color:#23573a}
+html[data-theme=dark] .zonebar.chk{background:#2a2414;color:#e8cf95;border-color:#8a7040}
+html[data-theme=dark] .zonebar.bad{background:#3a1a17;color:#f3b8b0;border-color:#7b2f27}
+html[data-theme=dark] #photoPrev{border-color:#2e3850}
+html[data-theme=dark] .vbtn.in,html[data-theme=dark] .dirhead.in{background:#1b7a37}
+html[data-theme=dark] .vbtn.out,html[data-theme=dark] .dirhead.out{background:#ad3326}
+html[data-theme=dark] #sumCanvas{filter:none}
 #zLock .box{max-width:460px;line-height:1.8}
 #zLock .ic{font-size:56px}
 #zLock h2{margin:6px 0 10px;font-size:23px}
@@ -136,6 +168,7 @@ footer .end{border-color:var(--red);color:var(--red)}
 #zLock .re{background:#fff;color:#7b1f16}
 #zLock .en{background:transparent;color:#fff;border:2px solid rgba(255,255,255,.6)!important}
 </style>
+<script>try{if(localStorage.getItem('hasr_theme')==='dark')document.documentElement.setAttribute('data-theme','dark')}catch(e){}</script>
 </head>
 <body>
 
@@ -150,6 +183,7 @@ footer .end{border-color:var(--red);color:var(--red)}
         <div class="clock" id="hClock">--:--:--</div>
         <div class="hrow" style="gap:6px;margin-top:3px">
           <span class="pill"><span class="dot" id="netDot"></span><span id="netTxt">...</span></span>
+          <button class="iconbtn" id="btnTheme" aria-label="الوضع الليلي">🌙</button>
           <button class="iconbtn" id="btnMenu" aria-label="الإعدادات">⚙</button>
         </div>
       </div>
@@ -1161,6 +1195,17 @@ function tick(){
   if (autoSync()) setTimeout(() => syncNow(false), 3000);
   setTimeout(syncAlarms, 4000);
 })();
+
+/* ===================== الوضع الليلي ===================== */
+function applyTheme(t){
+  const dark = t === 'dark';
+  if (dark) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme');
+  $('btnTheme').textContent = dark ? '☀️' : '🌙';
+  $('btnTheme').setAttribute('aria-label', dark ? 'الوضع النهاري' : 'الوضع الليلي');
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', dark ? '#141c30' : '#253765');
+}
+$('btnTheme').onclick = () => { const t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('hasr_theme', t); } catch(e){} applyTheme(t); };
+applyTheme((() => { try { return localStorage.getItem('hasr_theme'); } catch(e){ return null; } })());
 </script>
 </body>
 </html>
