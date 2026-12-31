@@ -29,6 +29,12 @@ select{padding:9px;border:2px solid #d6dbe6;border-radius:10px;font-family:inher
 .kpi.g{border-top-color:var(--gold)}.kpi.c{border-top-color:var(--cyan)}
 .kpi .n{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--navy)}
 .kpi .l{font-size:12px;color:var(--mut);margin-top:2px}
+.kpi .s{font-size:12px;color:var(--mut);margin-top:4px;font-variant-numeric:tabular-nums}
+.kpi.t1{border-top-color:#1f5fbf}.kpi.t2{border-top-color:#8e44ad}.kpi.t3{border-top-color:#c0392b}
+.kpis.k3{grid-template-columns:repeat(3,1fr)}
+.kpi.mini .n{font-size:20px}
+.tt{white-space:nowrap;line-height:1.6}.tt b{color:var(--grn)}
+td.cn{text-align:left;font-variant-numeric:tabular-nums}
 .card{background:var(--card);border-radius:12px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.07);margin-bottom:10px;overflow-x:auto}
 .card h3{margin:0 0 10px;font-size:15px;color:var(--navy)}
 table{width:100%;border-collapse:collapse;font-size:14px}
@@ -92,10 +98,15 @@ tr.al-red td:first-child{border-right:4px solid var(--red)}tr.al-amb td:first-ch
 
   <div id="alertBox"></div>
   <div class="kpis">
-    <div class="kpi"><div class="n" id="kTotal">0</div><div class="l">إجمالي المركبات (اليوم المحدد)</div></div>
-    <div class="kpi c"><div class="n" id="kHour">0</div><div class="l">آخر 60 دقيقة</div></div>
-    <div class="kpi"><div class="n" id="kIn">0</div><div class="l">الداخل إلى سرت</div></div>
-    <div class="kpi g"><div class="n" id="kOut">0</div><div class="l">الخارج من سرت</div></div>
+    <div class="kpi g"><div class="n" id="kTotal">0</div><div class="l">إجمالي المركبات (جميع الأنواع)</div><div class="s" id="kTotalS"></div></div>
+    <div class="kpi t1"><div class="n" id="kT_S">0</div><div class="l">مركبة صغيرة</div><div class="s" id="kT_SS"></div></div>
+    <div class="kpi t2"><div class="n" id="kT_T">0</div><div class="l">سيارة نقل</div><div class="s" id="kT_TS"></div></div>
+    <div class="kpi t3"><div class="n" id="kT_H">0</div><div class="l">شاحنة كبيرة</div><div class="s" id="kT_HS"></div></div>
+  </div>
+  <div class="kpis k3">
+    <div class="kpi c mini"><div class="n" id="kHour">0</div><div class="l">آخر 60 دقيقة</div></div>
+    <div class="kpi mini"><div class="n" id="kIn">0</div><div class="l">الداخل إلى سرت</div></div>
+    <div class="kpi mini"><div class="n" id="kOut">0</div><div class="l">الخارج من سرت</div></div>
   </div>
 
   <div class="card"><h3>العدّادون <span class="sub" id="kTeams"></span></h3><div id="tTeams"></div></div>
@@ -164,6 +175,15 @@ function render(){
   const teams = d.teams.filter(t => gateFilter === 'الكل' || t.gate === gateFilter);
   const total = groups.reduce((a, g) => a + g.total, 0);
   $('kTotal').textContent = fmt(total);
+  const IN0 = CONFIG.DIRECTIONS[0];
+  const catSum = (code, dir) => groups.filter(g => !dir || g.dir === dir).reduce((a, g) => a + ((g.byClass[code] || {}).n || 0), 0);
+  const totIn = groups.filter(g => g.dir === IN0).reduce((a, g) => a + g.total, 0);
+  $('kTotalS').textContent = `داخل ${fmt(totIn)} · خارج ${fmt(total - totIn)}`;
+  CONFIG.CATEGORIES.forEach(c => {
+    const n = catSum(c.code), ni = catSum(c.code, IN0);
+    $('kT_' + c.code).textContent = fmt(n);
+    $('kT_' + c.code + 'S').textContent = `داخل ${fmt(ni)} · خارج ${fmt(n - ni)} · ${total ? (n / total * 100).toFixed(0) : 0}%`;
+  });
   $('kHour').textContent = d.date === d.today ? fmt(groups.reduce((a, g) => a + g.lastHour, 0)) : '—';
   const IN = CONFIG.DIRECTIONS[0], OUT = CONFIG.DIRECTIONS[1];
   $('kIn').textContent = fmt(groups.filter(g => g.dir === IN).reduce((a, g) => a + g.total, 0));
@@ -172,17 +192,20 @@ function render(){
 
   // الفرق
   if (!teams.length) $('tTeams').innerHTML = '<div class="empty">لا توجد بيانات مرفوعة لهذا اليوم بعد</div>';
-  else $('tTeams').innerHTML = '<table><tr><th>الحالة</th><th>العدّاد</th><th>البوابة / الوردية</th><th>الملاحظات</th><th>الموقع</th><th class="num">العدد</th><th>آخر تسجيل</th><th>آخر رفع</th></tr>' +
+  else $('tTeams').innerHTML = '<table><tr><th>الحالة</th><th>العدّاد</th><th>البوابة / الوردية</th><th>وقت العمل الفعلي</th>' + CONFIG.CATEGORIES.map(c => `<th class="num">${esc(c.name)}</th>`).join('') + '<th class="num">الإجمالي</th><th>الموقع</th><th>آخر رفع</th></tr>' +
     teams.sort((a, b) => b.lastUpload - a.lastUpload).map(t => {
       const m = (Date.now() - t.lastUpload) / 60000;
       const st = m < 15 ? 'ok' : m < 60 ? 'warn' : 'bad';
-      return `<tr><td><span class="dot ${st}"></span></td><td>${who(t)}<div class="sub">${esc(t.device)}</div></td><td>${esc(t.gate)}<div class="sub">${esc(t.group || '')}${t.shift ? ' · الوردية ' + esc(t.shift) : ''}</div></td><td class="sub" style="max-width:220px">${esc(t.notes || '—')}</td><td>${zoneBadge(zoneOf(t.device))}</td><td class="num"><b>${fmt(t.count)}</b></td><td>${tm(t.lastRecord)}</td><td>${ago(t.lastUpload)}</td></tr>`;
+      const bc = t.byCat || {};
+      return `<tr><td><span class="dot ${st}"></span></td><td>${who(t)}<div class="sub">${esc(t.device)}</div></td><td>${esc(t.gate)}<div class="sub">${esc(t.group || '')}${t.shift ? ' · الوردية ' + esc(t.shift) : ''}</div><div class="sub" style="max-width:200px">ملاحظات: ${esc(t.notes || '—')}</div></td><td>${workTimes(t)}</td>` +
+        CONFIG.CATEGORIES.map(c => `<td class="cn">${fmt(bc[c.code] || 0)}</td>`).join('') +
+        `<td class="cn"><b>${fmt(t.count)}</b></td><td>${zoneBadge(zoneOf(t.device))}</td><td>${ago(t.lastUpload)}</td></tr>`;
     }).join('') + '</table><div class="sub" style="margin-top:6px"><span class="dot ok"></span>رفع خلال 15 د &nbsp; <span class="dot warn"></span>خلال ساعة &nbsp; <span class="dot bad"></span>أكثر من ساعة (تحقق من الفريق)</div>';
 
   // البوابة والاتجاه
   $('tGD').innerHTML = !groups.length ? '<div class="empty">—</div>' :
-    '<table><tr><th>البوابة</th><th>الاتجاه</th><th class="num">العدد</th><th class="num">آخر ساعة</th></tr>' +
-    groups.sort((a, b) => (a.gate + a.dir).localeCompare(b.gate + b.dir)).map(g => `<tr><td>${esc(g.gate)}</td><td>${esc(g.dir)}</td><td class="num"><b>${fmt(g.total)}</b></td><td class="num">${d.date === d.today ? fmt(g.lastHour) : '—'}</td></tr>`).join('') + '</table>';
+    '<table><tr><th>البوابة</th><th>الاتجاه</th>' + CONFIG.CATEGORIES.map(c => `<th class="num">${esc(c.name)}</th>`).join('') + '<th class="num">الإجمالي</th><th class="num">آخر ساعة</th></tr>' +
+    groups.sort((a, b) => (a.gate + a.dir).localeCompare(b.gate + b.dir)).map(g => `<tr><td>${esc(g.gate)}</td><td>${esc(g.dir)}</td>` + CONFIG.CATEGORIES.map(c => `<td class="num">${fmt((g.byClass[c.code] || {}).n || 0)}</td>`).join('') + `<td class="num"><b>${fmt(g.total)}</b></td><td class="num">${d.date === d.today ? fmt(g.lastHour) : '—'}</td></tr>`).join('') + '</table>';
 
   // الأنواع × الاتجاه
   const cls = {}, known = new Set(CONFIG.CATEGORIES.map(c => c.code));
@@ -208,6 +231,22 @@ function render(){
     CONFIG.GATES.map(g => { const x = og[g]; return x ? `<tr><td>${esc(g)}</td><td class="num">${x.days}</td><td class="num"><b>${fmt(x.total)}</b></td><td class="num">${fmt(x.total / x.days)}</td></tr>` : `<tr><td>${esc(g)}</td><td class="num">0</td><td class="num">—</td><td class="num">—</td></tr>`; }).join('') +
     `<tr><th>الإجمالي</th><th></th><th class="num">${fmt(d.overall.total)}</th><th></th></tr></table>`;
   renderAlerts();
+}
+
+/* ---------- أوقات العمل الفعلية ---------- */
+const hm = ms => { const dt = new Date(ms), t = dt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Africa/Tripoli' });
+  const ds = dt.toLocaleDateString('en-CA', { timeZone: 'Africa/Tripoli' });
+  return DATA && ds !== DATA.date ? `<span class="sub">${ds.slice(8, 10)}/${ds.slice(5, 7)}</span> ${t}` : t; };
+const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); };
+function workTimes(t){
+  const ss = t.sessions || [];
+  if (!ss.length) return t.firstRecord ? `<div class="tt">من ${hm(t.firstRecord)} إلى ${hm(t.lastRecord)}</div>` : '—';
+  const z = zoneOf(t.device);
+  return ss.map(s => {
+    if (s.end) return `<div class="tt">من ${hm(s.start)} إلى ${hm(s.end)} <span class="sub">(${dur(s.end - s.start)} س)</span></div>`;
+    const live = z && z.active;
+    return `<div class="tt">من ${hm(s.start)} ${live ? '<b>· جارية الآن</b>' : '· آخر تسجيل ' + hm(s.last)} <span class="sub">(${dur((live ? Date.now() : s.last) - s.start)} س)</span></div>`;
+  }).join('');
 }
 
 /* ---------- نطاق الموقع والإنذارات ---------- */

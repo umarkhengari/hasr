@@ -461,7 +461,9 @@ $('btnStart').onclick = async () => {
   busy();
   if (st0.state !== 'in'){
     const cname = nameParts($('iCounter').value).join(' ');
-    pushAlarm({ type: 'محاولة بدء خارج النطاق', sid: '', gate: pick.gate, group: pick.group, shift: pick.shift, counter: cname, counter2: nameParts($('iCounter2').value).join(' ') }, l0, st0);
+    const lastAtt = Number(LS.get('hasr_lastAtt', 0));   // إنذار محاولة واحد كل 3 دقائق لتفادي تكرار الإنذارات عند الضغط المتكرر
+    if (Date.now() - lastAtt > 180000){ LS.set('hasr_lastAtt', Date.now());
+    pushAlarm({ type: 'محاولة بدء خارج النطاق', sid: '', gate: pick.gate, group: pick.group, shift: pick.shift, counter: cname, counter2: nameParts($('iCounter2').value).join(' ') }, l0, st0); }
     syncAlarms();
     return alert(st0.state === 'out'
       ? `لا يمكن بدء الحصر.\n\nأنت خارج نطاق ${pick.gate}، وتبعد عن الطريق نحو ${kmTxt(st0.d)}.\nالمسموح: حتى ${ZR() / 1000} كم من طريق البوابة.\n\nتوجّه إلى موقع الحصر ثم حاول مجدداً.`
